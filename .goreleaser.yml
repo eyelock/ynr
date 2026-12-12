@@ -134,6 +134,6 @@ brews:
     description: "Your named reporting: the observation plane for the ynh, ynm and ynf factory"
     license: "MIT"
     test: |
-      system "#{bin}/ynr", "version"
+      system bin/"ynr", "version"
     install: |
       bin.install "ynr"
