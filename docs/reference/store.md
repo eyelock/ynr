@@ -111,8 +111,9 @@ it is on the allowlist (`rollupAllowed` in `internal/query/rollup_full.go`): `mo
 `tool_name`, `success`, `terminal.type` and `permission_mode`. Every other attribute is dropped from
 the rollup rows: a session, account or request id, and an attribute nobody has read yet. A name is
 added to the list only once it has been read and found to be a kind of work with few values. The
-names come from the pinned Claude Code attribute list; checking them against what Claude Code's
-metrics carry at that pin is open (ynw-p8t4i, [ynr #162](https://github.com/eyelock/ynr/issues/162)).
+names come from the pinned Claude Code attribute list, and all 16 were seen exported by Claude Code
+2.1.346 (the pin is 2.1.326; the check is recorded in ADR-006, ynw-p8t4i,
+[ynr #162](https://github.com/eyelock/ynr/issues/162)).
 ([ADR-006](../adr/006-sibling-instrumentation-contract.md) has the history.) Rollups written before
 this change keep the ids they were written with, under the old rule, until their day is rolled up
 again; they are not rewritten.

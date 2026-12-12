@@ -80,8 +80,8 @@ FROM series GROUP BY ALL`, day, rollupDimensions("attributes"))
 // rules 8 and 10), so a name is kept only once someone has read it and found it a kind of work
 // with few values (a model, a token type, a decision), never one value per session, account or
 // request. An id, an account, a new attribute nobody has read yet: none is kept until it is added
-// here. The names are drawn from the pinned Claude Code list (internal/relay); checking them
-// against what Claude Code's metrics carry at that pin is ynw-p8t4i (ynr #162).
+// here. The names are drawn from the pinned Claude Code list (internal/relay); all were seen
+// exported by Claude Code 2.1.346 (ADR-006, ynw-p8t4i, ynr #162).
 var rollupAllowed = []string{
 	"model", "gen_ai.response.model", "gen_ai.request.model", "gen_ai.system",
 	"gen_ai.provider.name", "gen_ai.operation.name", "type", "query_source", "speed", "effort",
