@@ -37,8 +37,12 @@ where the tag is cut. `main` takes pull requests only from `develop`, `release/*
      clang for darwin and GCC cross toolchains for linux) and `ynr-stub-vendor` for macOS and Linux on
      `amd64` and `arm64` (a post-build hook, `.github/scripts/check-linux-static.sh`, fails the release if a
      linux full binary needs a dynamic libstdc++), writes `checksums.txt`, signs it with cosign (keyless, so the signature is
-     bound to the workflow), attaches SBOMs, publishes the GitHub release, and pushes
-     `Formula/ynr.rb` to `eyelock/homebrew-tap` with `RELEASE_TOKEN`.
+     bound to the workflow), attaches SBOMs, publishes the GitHub release, and renders
+     `dist/homebrew/Formula/ynr.rb` (GoReleaser's `skip_upload` is on, so it does not push the formula);
+   - the next step, `eyelock/actions/formula-version-strip`, strips the version line from the rendered formula
+     and commits `Formula/ynr.rb` to `eyelock/homebrew-tap` with `RELEASE_TOKEN`. If that step fails after the
+     GitHub release is already published, the release exists but the tap is not updated: fix the cause and re-run
+     the failed job, or commit the formula to the tap by hand.
 
 4. **Check what it published.** The release has three archives for each of the four platforms (`ynr_`, `ynr-full_` and `ynr-stub-vendor_`), their
    SBOMs, `checksums.txt` and `checksums.txt.sigstore.json`. Verify the signature:
