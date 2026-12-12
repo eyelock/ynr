@@ -56,10 +56,10 @@ FROM spans WHERE name = 'ynh.run' GROUP BY ALL`, day)
 }
 
 // dayMetricsSQL keeps each series apart by its full attributes, so two sessions' cumulative totals
-// both count, then drops the identifying attributes (rollupDimensions) as it writes the day's
-// rows, so none of them becomes a rollup dimension kept for 13 months, outside erasure. Each row
+// both count, then keeps only the allowed attributes (rollupAllowed) as it writes the day's
+// rows, so nothing else becomes a rollup dimension kept for 13 months, outside erasure. Each row
 // also carries series_start, the day the series started: the month's roll uses it to tell a
-// session that continues from one day to the next from a different session, which the dropped id
+// session that continues from one day to the next from a different session, which the dropped ids
 // no longer can.
 func dayMetricsSQL(day string) string {
 	return fmt.Sprintf(`WITH series AS (
@@ -75,25 +75,26 @@ SELECT %s AS day, name, unit, type, temporality, service, %s AS attributes,
 FROM series GROUP BY ALL`, day, rollupDimensions("attributes"))
 }
 
-// Attribute names that identify one launch, session, account or request rather than a kind of
-// work. On a data point each is one value per session or request, so as a rollup dimension it
-// would keep an id for the 396 days a rollup lives, outside erasure (ADR-006 rules 8 and 10).
-// They are the id-like names on the pinned Claude Code list (internal/relay), plus the
-// ynh.session.id launch id. Anything else ending in .id, _id or .uuid is dropped as well, so a
-// vendor's new id is not kept before anyone has read it.
-var rollupDropped = []string{
-	"session.id", "ynh.session.id", "user.id", "user.account_uuid", "user.account_id",
-	"organization.id", "gen_ai.conversation.id", "event.timestamp", "event.sequence",
+// rollupAllowed are the only data-point attributes a rollup keeps as dimensions; every other
+// attribute is dropped from the rollup's row. A rollup lives 396 days, outside erasure (ADR-006
+// rules 8 and 10), so a name is kept only once someone has read it and found it a kind of work
+// with few values (a model, a token type, a decision), never one value per session, account or
+// request. An id, an account, a new attribute nobody has read yet: none is kept until it is added
+// here. The names are drawn from the pinned Claude Code list (internal/relay); checking them
+// against what Claude Code's metrics carry at that pin is ynw-p8t4i (ynr #162).
+var rollupAllowed = []string{
+	"model", "gen_ai.response.model", "gen_ai.request.model", "gen_ai.system",
+	"gen_ai.provider.name", "gen_ai.operation.name", "type", "query_source", "speed", "effort",
+	"decision", "source", "tool_name", "success", "terminal.type", "permission_mode",
 }
 
-// rollupDimensions is expr (a list of key/value attributes) without the identifying ones.
+// rollupDimensions is expr (a list of key/value attributes) with only the allowed ones.
 func rollupDimensions(expr string) string {
-	names := make([]string, len(rollupDropped))
-	for i, n := range rollupDropped {
+	names := make([]string, len(rollupAllowed))
+	for i, n := range rollupAllowed {
 		names[i] = literal(n)
 	}
-	return fmt.Sprintf(`list_filter(%s, lambda a: NOT (list_contains([%s], a.k)
-    OR a.k LIKE '%%.id' OR a.k LIKE '%%\_id' ESCAPE '\' OR a.k LIKE '%%.uuid'))`, expr, strings.Join(names, ", "))
+	return fmt.Sprintf(`list_filter(%s, lambda a: list_contains([%s], a.k))`, expr, strings.Join(names, ", "))
 }
 
 // rollMonth writes a month's rollups from its days': run totals summed, and each metric's total

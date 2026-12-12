@@ -171,8 +171,8 @@ func TestLongWindowSeesTheOpenDay(t *testing.T) {
 	}
 }
 
-// TestIdsOnDataPointsAreNotRollupDimensions: a session, account or request id on a data point
-// does not become a rollup dimension, daily or monthly, while each session's cumulative total
+// TestIdsOnDataPointsAreNotRollupDimensions: an attribute not on the allowlist (a session, account
+// or request id, or an unnamed new attribute) on a data point does not become a rollup dimension, daily or monthly, while each session's cumulative total
 // still counts.
 func TestIdsOnDataPointsAreNotRollupDimensions(t *testing.T) {
 	r := openStore(t)
@@ -180,8 +180,8 @@ func TestIdsOnDataPointsAreNotRollupDimensions(t *testing.T) {
 	d := time.Date(2026, 8, 10, 9, 0, 0, 0, time.UTC)
 	cum := pmetric.AggregationTemporalityCumulative
 	ship(t, r, store.Metrics, d.Add(5*time.Minute), "local.a",
-		metricLineWith(t, "claude_code.cost.usage", cum, 5, d, map[string]string{"session.id": "s-1", "user.account_uuid": "u-1", "request_id": "r-1", "model": "opus"}),
-		metricLineWith(t, "claude_code.cost.usage", cum, 7, d, map[string]string{"session.id": "s-2", "user.account_uuid": "u-2", "request_id": "r-2", "model": "opus"}))
+		metricLineWith(t, "claude_code.cost.usage", cum, 5, d, map[string]string{"session.id": "s-1", "user.account_uuid": "u-1", "request_id": "r-1", "brand_new_attr": "x-1", "model": "opus"}),
+		metricLineWith(t, "claude_code.cost.usage", cum, 7, d, map[string]string{"session.id": "s-2", "user.account_uuid": "u-2", "request_id": "r-2", "brand_new_attr": "x-2", "model": "opus"}))
 	c := Compaction{Grace: 10 * time.Minute, Keep: time.Hour, Lookback: 100 * 24 * time.Hour}
 	if _, err := Compact(ctx, r, c, now); err != nil {
 		t.Fatal(err)
