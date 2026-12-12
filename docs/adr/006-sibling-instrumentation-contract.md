@@ -199,3 +199,23 @@ tool.
   is dropped from the daily and monthly rollup. Rollups already written keep their old ids until
   re-rolled and are not rewritten. Checking the allowlist against Claude Code's actual metrics at
   the pinned version is still open (ynw-p8t4i).
+- 2026-12-12: the allowlist checked against Claude Code (ynw-p8t4i, ynr #162; the human approved one
+  run of `scripts/probe-claude-code-otel.sh`, and it ran once). The only Claude Code installed was
+  2.1.346, not the pin 2.1.326, and no 2.1.326 binary was available, so this is a check at 2.1.346.
+  All 16 names in `rollupAllowed` were exported: `model`, `gen_ai.response.model`,
+  `gen_ai.request.model`, `gen_ai.system`, `gen_ai.provider.name`, `gen_ai.operation.name`, `type`,
+  `query_source`, `speed`, `effort`, `decision`, `source`, `tool_name`, `success`, `terminal.type`
+  and `permission_mode`; none was missing, so the list and its test are unchanged. The probe
+  collects names from metrics, logs and traces together and does not say which signal carried
+  each, so it shows each name exists, not that each is a metric data-point attribute; a name that is
+  not on a metric is simply never kept. Cardinality, read as a kind of work with few values: low for
+  `model`, `gen_ai.response.model`, `gen_ai.request.model` (a handful of models), `gen_ai.system`
+  and `gen_ai.provider.name` (one provider), `gen_ai.operation.name`, `type`, `speed`, `effort`,
+  `decision`, `source`, `success`, `terminal.type` and `permission_mode` (fixed small sets), and
+  `query_source` (a fixed set of kinds of query); `tool_name` is bounded but grows with the tools
+  installed (MCP tool names), so it is the one to watch, and it stays because it is a kind of work
+  and not an id. 23 names the probe saw are not on the attribute list (`gen_ai.usage.*` token
+  counts, `canonical_model`, `server.address`, `server.port`, `prompt_text`, `user_prompt`,
+  `response`, `full_command` and others); none is added to the allowlist, so each is dropped from
+  rollups, and adding them to the relay list (`claude-code-attributes.txt`) is a separate step
+  that comes with moving the pin.
