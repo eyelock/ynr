@@ -75,5 +75,10 @@ jobs:
           args: release --clean
         env:
           GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
-          # Writes the release here and the formula to eyelock/homebrew-tap.
+          # Writes the release here. The formula is rendered but not uploaded (skip_upload).
           GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+      # Strips the redundant version line and commits the formula to eyelock/homebrew-tap.
+      - uses: eyelock/actions/formula-version-strip@formula-version-strip-v1
+        with:
+          formula: dist/homebrew/Formula/ynr.rb
+          tap-token: ${{ secrets.RELEASE_TOKEN }}
