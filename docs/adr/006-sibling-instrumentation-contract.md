@@ -193,3 +193,9 @@ tool.
   which signal carries a name; the list was not re-probed against a live Claude Code for this
   change, so the item "check the attribute list against Claude Code's actual metrics" in
   ynr #162 stays open. Rollups already written keep what they held until re-rolled.
+- 2026-12-12: the rollup keeps an allowlist of data-point attributes, replacing the 2026-11-23
+  denylist (ynr #162, decided by the human). Only the named dimensions in `rollupAllowed`
+  (`internal/query/rollup_full.go`) are kept; anything else, an id or a new attribute not yet read,
+  is dropped from the daily and monthly rollup. Rollups already written keep their old ids until
+  re-rolled and are not rewritten. Checking the allowlist against Claude Code's actual metrics at
+  the pinned version is still open (ynw-p8t4i).
