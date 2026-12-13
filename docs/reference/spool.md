@@ -72,6 +72,11 @@ package.
 | A flush to disk is abandoned after | 2 seconds |
 
 A line is written with one write call, so a batch already written survives the process being killed.
+A kill in the middle of a write can leave a partial last line in a file, and nothing else. The
+conformance kill run (rule 5) accepts that: a file whose last line is partial passes, with a note.
+It still fails a complete line that does not parse, because that means a batch went out in several
+writes, or a writer carried on past a torn one. A batch split into several writes and killed between
+them leaves a partial last line too, so the run cannot tell it from a torn single write.
 Files are created exclusively and never through a link planted at their name. Every error is swallowed
 and counted, and an exporter never returns one.
 
