@@ -469,8 +469,9 @@ func TestRule5KillRun(t *testing.T) {
 	})
 	t.Run("a complete malformed line fails", func(t *testing.T) {
 		c := kill(t, "badline")
-		if c.Status != Fail || !strings.Contains(c.Detail, "do not parse") {
-			t.Errorf("rule 5 kill check: %s %q, want fail naming the unparseable line", c.Status, c.Detail)
+		const want = "1 complete spool line(s) do not parse; one possible cause is a batch written in several writes"
+		if c.Status != Fail || c.Detail != want {
+			t.Errorf("rule 5 kill check: %s %q, want fail with %q", c.Status, c.Detail, want)
 		}
 	})
 	t.Run("an undamaged kill run has no note", func(t *testing.T) {

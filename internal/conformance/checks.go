@@ -346,9 +346,10 @@ func (k *checker) rule5() {
 		switch {
 		case r.Spool.Malformed > 0:
 			// A kill can tear the one write in flight, which leaves a partial last line and
-			// nothing else. A complete line that does not parse means a batch went out in
-			// several writes (or a writer carried on past a torn one).
-			k.fail(5, name, fmt.Sprintf("%d complete spool line(s) do not parse: a batch is not one write", r.Spool.Malformed))
+			// nothing else. A complete line that does not parse is not that: the run saw only
+			// that it does not parse (not JSON, or JSON that is not an OTLP export request),
+			// so the detail says what was seen and names the split batch as one cause.
+			k.fail(5, name, fmt.Sprintf("%d complete spool line(s) do not parse; one possible cause is a batch written in several writes", r.Spool.Malformed))
 		case r.ExitedEarly && len(starts) == 0:
 			k.skip(5, name, "the scenario finished before a started event was seen, so there was nothing to kill mid-run")
 		case r.ExitedEarly:
