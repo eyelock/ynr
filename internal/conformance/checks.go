@@ -344,8 +344,11 @@ func (k *checker) rule5() {
 			}
 		}
 		switch {
-		case len(r.Torn()) > 0:
-			k.fail(5, name, "a spool file ends in a partial line: a batch is not one write", r.Torn()...)
+		case r.Spool.Malformed > 0:
+			// A kill can tear the one write in flight, which leaves a partial last line and
+			// nothing else. A complete line that does not parse means a batch went out in
+			// several writes (or a writer carried on past a torn one).
+			k.fail(5, name, fmt.Sprintf("%d complete spool line(s) do not parse: a batch is not one write", r.Spool.Malformed))
 		case r.ExitedEarly && len(starts) == 0:
 			k.skip(5, name, "the scenario finished before a started event was seen, so there was nothing to kill mid-run")
 		case r.ExitedEarly:
@@ -355,7 +358,11 @@ func (k *checker) rule5() {
 		case len(starts) == 0:
 			k.fail(5, name, "killed mid-run, the spool holds no started event")
 		default:
-			k.pass(5, name, fmt.Sprintf("killed mid-run, %d started event(s) and no partial line in the spool", len(starts)))
+			detail := fmt.Sprintf("killed mid-run, %d started event(s) survived and every complete line parses", len(starts))
+			if t := r.Torn(); len(t) > 0 {
+				detail += fmt.Sprintf("; the write in flight was torn by the kill, which is expected (%s)", strings.Join(t, ", "))
+			}
+			k.pass(5, name, detail)
 		}
 	}
 }

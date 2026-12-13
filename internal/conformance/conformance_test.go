@@ -411,3 +411,36 @@ func TestWeaverLiveCheckFindsForeignAttribute(t *testing.T) {
 		t.Fatal("the report passed")
 	}
 }
+
+// TestRule5TornTail: a kill may tear the write in flight (a partial last line), which is not a
+// failure; a complete line that does not parse, as a batch written in several writes leaves, is.
+func TestRule5TornTail(t *testing.T) {
+	good := `{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"fake"}}]},"scopeLogs":[{"logRecords":[{"body":{"stringValue":"fake.run.started"},"traceId":"0102030405060708090a0b0c0d0e0f10","spanId":"0102030405060708"}]}]}]}`
+	cases := []struct {
+		name, body string
+		malformed  int
+		torn       int
+	}{
+		{"whole lines", good + "\n", 0, 0},
+		{"torn tail", good + "\n" + good[:40], 0, 1},
+		{"batch split in two writes, then more lines", good + "\n" + good[:40] + "\n" + good[40:] + "\n", 2, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(root, "local"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, "local", "w.open.jsonl"), []byte(tc.body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			c, err := readCapture(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.Malformed != tc.malformed || len(c.Torn) != tc.torn {
+				t.Errorf("malformed %d torn %d, want %d and %d", c.Malformed, len(c.Torn), tc.malformed, tc.torn)
+			}
+		})
+	}
+}
