@@ -42,7 +42,8 @@ type Capture struct {
 	Lines     [][]byte
 	Malformed int
 	// Files lists the spool files, relative to the root, and Torn those whose last line is not
-	// complete: a tool killed mid-write leaves one, and a batch is meant to be one write call.
+	// complete: a tool killed mid-write leaves one, even with one write call for each batch, when
+	// the write crosses a page boundary. A torn tail is expected, so it is a note, not a failure.
 	Files []string
 	Torn  []string
 }

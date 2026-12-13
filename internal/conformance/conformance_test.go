@@ -411,3 +411,72 @@ func TestWeaverLiveCheckFindsForeignAttribute(t *testing.T) {
 		t.Fatal("the report passed")
 	}
 }
+
+// TestRule5TornTail: a kill may tear the write in flight (a partial last line), which is not a
+// failure; a complete line that does not parse, as a batch written in several writes leaves, is.
+func TestRule5TornTail(t *testing.T) {
+	good := `{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"fake"}}]},"scopeLogs":[{"logRecords":[{"body":{"stringValue":"fake.run.started"},"traceId":"0102030405060708090a0b0c0d0e0f10","spanId":"0102030405060708"}]}]}]}`
+	cases := []struct {
+		name, body string
+		malformed  int
+		torn       int
+	}{
+		{"whole lines", good + "\n", 0, 0},
+		{"torn tail", good + "\n" + good[:40], 0, 1},
+		{"a writer carried on past a torn write", good + "\n" + good[:40] + "\n" + good[40:] + "\n", 2, 0},
+		{"batch split in two writes, killed between them", good + "\n" + good[:40], 0, 1},
+		{"batch split in two writes, both landed", good + "\n" + good[:40] + good[40:] + "\n", 0, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(root, "local"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, "local", "w.open.jsonl"), []byte(tc.body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			c, err := readCapture(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.Malformed != tc.malformed || len(c.Torn) != tc.torn {
+				t.Errorf("malformed %d torn %d, want %d and %d", c.Malformed, len(c.Torn), tc.malformed, tc.torn)
+			}
+		})
+	}
+}
+
+// TestRule5KillRun drives rule 5's kill run through the fake tool: a kill that leaves a torn last
+// line passes, with a note saying so; one that leaves a complete line that does not parse fails.
+func TestRule5KillRun(t *testing.T) {
+	kill := func(t *testing.T, fault string) Check {
+		t.Helper()
+		rep := runFake(t, fault)
+		for _, c := range rep.Scenarios[0].Checks {
+			if c.Rule == 5 && strings.Contains(c.Name, "survive a kill") {
+				return c
+			}
+		}
+		t.Fatalf("no rule 5 kill check:\n%s", dump(rep))
+		return Check{}
+	}
+	t.Run("torn tail passes with a note", func(t *testing.T) {
+		c := kill(t, "tornlast")
+		if c.Status != Pass || !strings.Contains(c.Detail, "torn by the kill") {
+			t.Errorf("rule 5 kill check: %s %q, want pass noting the torn tail", c.Status, c.Detail)
+		}
+	})
+	t.Run("a complete malformed line fails", func(t *testing.T) {
+		c := kill(t, "badline")
+		if c.Status != Fail || !strings.Contains(c.Detail, "do not parse") {
+			t.Errorf("rule 5 kill check: %s %q, want fail naming the unparseable line", c.Status, c.Detail)
+		}
+	})
+	t.Run("an undamaged kill run has no note", func(t *testing.T) {
+		c := kill(t, "")
+		if c.Status != Pass || strings.Contains(c.Detail, "torn") {
+			t.Errorf("rule 5 kill check: %s %q, want a plain pass", c.Status, c.Detail)
+		}
+	})
+}
