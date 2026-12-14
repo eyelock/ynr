@@ -189,7 +189,7 @@ tool.
   day the series started), the month keeps each series' last day and sums them, and two series
   that share every kept attribute and start on the same day are counted as one, so the month can
   undercount then. The names come from reading the pinned
-  Claude Code list (`internal/relay/claude-code-attributes.txt`, 2.1.326), which does not say
+  Claude Code list (`internal/relay/claude-code-attributes.txt`, 2.1.347), which does not say
   which signal carries a name; the list was not re-probed against a live Claude Code for this
   change, so the item "check the attribute list against Claude Code's actual metrics" in
   ynr #162 stays open. Rollups already written keep what they held until re-rolled.
@@ -201,7 +201,7 @@ tool.
   the pinned version is still open (ynw-p8t4i).
 - 2026-12-12: the allowlist checked against Claude Code (ynw-p8t4i, ynr #162; the human approved one
   run of `scripts/probe-claude-code-otel.sh`, and it ran once). The only Claude Code installed was
-  2.1.346, not the pin 2.1.326, and no 2.1.326 binary was available, so this is a check at 2.1.346.
+  2.1.346, not the pin 2.1.347, and no 2.1.347 binary was available, so this is a check at 2.1.346.
   All 16 names in `rollupAllowed` were exported: `model`, `gen_ai.response.model`,
   `gen_ai.request.model`, `gen_ai.system`, `gen_ai.provider.name`, `gen_ai.operation.name`, `type`,
   `query_source`, `speed`, `effort`, `decision`, `source`, `tool_name`, `success`, `terminal.type`

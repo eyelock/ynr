@@ -45,7 +45,7 @@ Ask the store what happened, with the full build (DuckDB, so cgo):
 make full
 ./bin/ynr-full query                                  # the named queries
 ./bin/ynr-full query runs                             # runs by outcome for each lane, last day
-./bin/ynr-full query cost --since 7d --format json    # cost and tokens by model
+./bin/ynr-full query cost --since 7d --format json    # cost and tokens by seat and model
 ./bin/ynr-full query item github.com/eyelock/ynr#12   # one work item's history
 ./bin/ynr-full query trace <trace id>                 # one trace as a tree
 ```

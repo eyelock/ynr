@@ -99,7 +99,7 @@ func TestAYearOfCostReadsOnlyTheRollups(t *testing.T) {
 	if !res.FromRollups || res.Files != 6 { // August and September by month, October 1 by day, for each kind
 		t.Fatalf("from rollups %v, %d files", res.FromRollups, res.Files)
 	}
-	if got := rows(res); len(got) != 1 || got[0] != "claude-opus-5-5 4 6 4000 800" {
+	if got := rows(res); len(got) != 1 || got[0] != "(all seats) claude-opus-5-5 4 6 4000 800 <nil> <nil>" {
 		t.Fatalf("cost = %v", got)
 	}
 
@@ -133,7 +133,7 @@ func TestLongWindowSeesTheOpenDay(t *testing.T) {
 	if !res.FromRollups || !res.FromRecords || res.Files != 1 {
 		t.Fatalf("from rollups %v, records %v, %d files", res.FromRollups, res.FromRecords, res.Files)
 	}
-	if got := rows(res); len(got) != 1 || got[0] != "claude-opus-5-5 1 1.5 1000 200" {
+	if got := rows(res); len(got) != 1 || got[0] != "(all seats) claude-opus-5-5 1 1.5 1000 200 <nil> <nil>" {
 		t.Fatalf("only today = %v", got)
 	}
 
@@ -154,14 +154,14 @@ func TestLongWindowSeesTheOpenDay(t *testing.T) {
 		_ = r.Delete(context.Background(), store.RollupKey(kind, store.Daily, time.Date(2026, 10, 2, 0, 0, 0, 0, time.UTC)))
 	}
 	res = run(t, r, "cost", long)
-	if got := rows(res); len(got) != 1 || got[0] != "claude-opus-5-5 4 15.5 4000 800" {
+	if got := rows(res); len(got) != 1 || got[0] != "(all seats) claude-opus-5-5 4 15.5 4000 800 <nil> <nil>" {
 		t.Fatalf("rolled up days, today and an unrolled day = %v", got)
 	}
 	// Compacting today's closed hours must not count them twice with the rollup-less day.
 	if _, err := Compact(context.Background(), r, c, now.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if got := rows(run(t, r, "cost", long)); len(got) != 1 || got[0] != "claude-opus-5-5 4 15.5 4000 800" {
+	if got := rows(run(t, r, "cost", long)); len(got) != 1 || got[0] != "(all seats) claude-opus-5-5 4 15.5 4000 800 <nil> <nil>" {
 		t.Fatalf("after compacting again = %v", got)
 	}
 	// runs counts the same, with no median.
