@@ -1,54 +1,79 @@
-# Claude Code attribute names, by name only, verified on the version pinned in vendor.go
-# (ClaudeCodePin) by scripts/probe-claude-code-otel.sh: one run without and one with
-# OTEL_LOG_TOOL_DETAILS=1, one custom subagent, a Bash call. One name per line; blank lines and
-# lines starting with # are ignored. Resource and scope attributes are not checked.
+# Claude Code attribute names, by name only, for the version pinned in vendor.go (ClaudeCodePin).
+# One name per line; blank lines and lines starting with # are ignored. Resource and scope attributes
+# are not checked.
+#
+# How it was built: the first names came from scripts/probe-claude-code-otel.sh (one run without and
+# one with OTEL_LOG_TOOL_DETAILS=1, one custom subagent, a Bash call). The probe never sends hook,
+# skill, MCP or housekeeping names, so on 2026-12-14 the names a standing relay had received from
+# Claude Code 2.1.347 outside the 2.1.326 list were read from ynr doctor's record of them, and each
+# name's values were checked by shape (type, length, how many distinct) in the real spool: no value
+# was read as text for a name that is not an enum or a count. See ADR-006, 2026-12-14.
 #
 # Being on this list means the name has been seen and read, not that it is safe: tool_input and
-# tool_parameters are on the list and are stripped by the relay (Stripped in scrub.go).
+# tool_parameters are on the list and are stripped by the relay (Stripped in scrub.go). So are the
+# names that carry content (user_prompt, prompt_text, prompt, response, llm_request.context,
+# full_command, bash_argv0, gen_ai.tool.definitions).
 #
-# Left off on purpose, so ynr doctor keeps flagging them until someone decides whether the relay
-# strips them: these names carry content (a command line, prompt or response text, or the model
-# request context) when OTEL_LOG_TOOL_DETAILS or the prompt/response logging settings are on.
-#   full_command prompt_text user_prompt response llm_request.context bash_argv0
-#
-# Re-run the probe when the pin moves; update this file and ClaudeCodePin together.
+# Move ClaudeCodePin and this file together when the pin moves.
+additional_context_chars
 agent.name
 agent.source
 agent_id
 agent_path_count
 agent_type
 anthropic.custom_base_url
+anthropic.mcp.server.name
 anthropic.plan
 anthropic.provider
+appearance_id
+artifacts_deleted
 attempt
 bash_argv0
 bash_command_class
 cache_creation_1h_tokens
 cache_creation_5m_tokens
 cache_creation_tokens
+cache_miss_cause
 cache_outcome
 cache_read_tokens
 cache_ttl
 canonical_model
+classifier_verdict
 client_request_id
+command_name
 command_path_count
+command_source
 context_window_size
 cost_usd
 cost_usd_micros
 decision
+decision_source
+decision_type
+delivery.mode
 duration_ms
 effort
 enabled_via
+enabled_via_override
 error
+error.type
+error_class
 error_code
+error_count
+error_name
+error_type
 event.name
 event.sequence
 event.timestamp
+event_type
+files_past_cutoff
+files_retained_fresh
 final_model
 first_content_ms
 full_command
+gen_ai.conversation.compacted
 gen_ai.conversation.id
 gen_ai.operation.name
+gen_ai.output.type
 gen_ai.provider.name
 gen_ai.request.max_tokens
 gen_ai.request.model
@@ -67,29 +92,49 @@ gen_ai.usage.cache_read.input_tokens
 gen_ai.usage.cache_write.input_tokens
 gen_ai.usage.input_tokens
 gen_ai.usage.output_tokens
+gen_ai.usage.reasoning.output_tokens
 has_hooks
 has_mcp
+history_entries_pruned
+hook_event
+hook_name
+hook_source
+hook_type
 host_owned_mcp
+initial_user_message_chars
 input_tokens
 interaction.duration_ms
 interaction.sequence
+invocation_trigger
 is_async
 is_built_in
 is_plugin
+language
 link.type
 llm_request.context
+managed_only
 managed_settings.helper.applied
 managed_settings.helper.state
 managed_settings.source_behavior
 managed_settings.sources
 managed_settings.trigger
 marketplace.name
+mcp_server.name
+mcp_server_scope
+mcp_tool.name
 message.uuid
 model
 model_swapped
+num_blocking
+num_cancelled
+num_hooks
+num_non_blocking_error
+num_outputs_persisted
+num_success
 organization.id
 output_tokens
 parent.source
+period_days
 permission_mode
 plugin.name
 plugin.scope
@@ -105,21 +150,29 @@ queued_sends
 request_id
 response
 response_length
+result
 safe_mode
 server.address
 server.port
 server_name
 server_scope
 session.id
+session_files_deleted
+skill.name
+skill.source
 skill_path_count
 source
 span.type
 speed
 start_type
 status
+status_code
+stdout_chars
 stop_reason
 subagent_type
 success
+survey_type
+system_message_chars
 terminal.type
 tool_input
 tool_input_size_bytes
@@ -129,14 +182,19 @@ tool_parameters
 tool_result_size_bytes
 tool_source
 tool_use_id
+total_duration_ms
 total_tokens
 total_tool_uses
+transcripts_deleted
+transcripts_exempted_desktop
 transport_type
 ttft_ms
 type
+used_default
 user.account_id
 user.account_uuid
 user.email
 user.id
 user_prompt
 user_prompt_length
+ynh.session.id
