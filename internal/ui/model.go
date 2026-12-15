@@ -184,7 +184,7 @@ func buildLanes(since string, runs, cost, recent *query.Result) Lanes {
 	// failures red.
 	colours := map[string]string{"converged": "#2e9e6b", "completed": "#2e9e6b", "budget": "#d99a2b",
 		"stuck": "#8e6bd8", "aborted": "#8a8f98", "error": "#d1495b", "failed": "#d1495b",
-		"tamper": "#9b1d2f", "operator_error": "#e07aa0", "lost": "#b5643c"}
+		"tamper": "#9b1d2f", "operator_error": "#e07aa0", "lost": "#b5643c", "(open)": "#3b82c4", "(stale)": "#b8a06a"}
 	var series []map[string]any
 	for _, o := range outs {
 		var data []float64
