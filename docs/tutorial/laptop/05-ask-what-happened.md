@@ -15,7 +15,7 @@ Expected:
 ```text
 Named queries (ynr query <name> [argument] [--store <url>] [--since 7d] [--until <time>] [--lane <id>] [--label key:value]...
   [--format text|json] [--socket <path>] [--spool <root>] [--erase <file>]):
-  cost              what runs cost and the tokens they used, by model, as the runners reported it (default --since 7d)
+  cost              what runs cost and the tokens they used, by seat and model: vendor spans summed into their run by ynh.session.id (--label wheelhouse:<name> or seat:<command> to pick) (default --since 7d)
   item <item key>   what happened to one work item, by its key: its steps, runs and events in order (default --since 7d)
   items             the work items seen lately, most recent first, with their last outcome (default --since 7d)
   recent            the latest runs, newest first, with their trace ids (--lane or --label to pick) (default --since 1d)
@@ -115,12 +115,14 @@ ynr query cost
 Expected:
 
 ```text
-model              runs  cost_usd  input_tokens  output_tokens
-claude-sonnet-5-5  2     0.2875    30400         4200
+seat       model              runs  cost_usd  input_tokens  output_tokens  cache_read_tokens  cache_creation_tokens
+(unknown)  claude-sonnet-5-5  2     0.2875    30400         4200           -                  -
 ```
 
-Cost and tokens by model, as the runs reported them: 0.0731 plus 0.2144, and twice 15200 input
-and 2100 output tokens.
+Cost and tokens by seat and model, as the runs reported them: 0.0731 plus 0.2144, and twice 15200
+input and 2100 output tokens. The seat is `(unknown)` because these runs came from a script, not
+`ynh run`, so no `ynh.session` record names one; the cache columns are empty because the runs
+reported no cache tokens.
 
 ## The same answer as JSON
 
