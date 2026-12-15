@@ -125,16 +125,22 @@ func (q *Query) Check(p Params) error {
 var Catalogue = []Query{
 	{
 		Name:    "runs",
-		Help:    "runs by outcome for each lane (--lane or --label to pick)",
+		Help:    "runs by outcome for each lane, running sessions as (open) and quiet ones as (stale) (--lane or --label to pick)",
 		Since:   24 * time.Hour,
-		Signals: []string{store.Traces},
+		Signals: []string{store.Traces, store.Logs},
 		SQL: `
-SELECT coalesce(lane, '(by hand)') AS lane, coalesce(outcome, '(none)') AS outcome,
-       count(*) AS runs, round(median(duration_ms) / 1000, 1) AS median_s,
-       round(sum(cost_usd), 4) AS cost_usd, max(time) AS last
-FROM spans
-WHERE name = 'ynh.run' AND time >= $since AND time < $until AND ($lane = '' OR lane = $lane) AND labels_match(labels, $labels)
-GROUP BY ALL
+WITH ` + openRunsCTE + `, all_runs AS (
+  SELECT coalesce(lane, '(by hand)') AS lane, coalesce(outcome, '(none)') AS outcome,
+         count(*) AS runs, round(median(duration_ms) / 1000, 1) AS median_s,
+         round(sum(cost_usd), 4) AS cost_usd, max(time) AS last
+  FROM spans
+  WHERE name = 'ynh.run' AND time >= $since AND time < $until AND ($lane = '' OR lane = $lane) AND labels_match(labels, $labels)
+  GROUP BY ALL
+  UNION ALL
+  SELECT coalesce(lane, '(by hand)'), outcome, count(*), NULL::DOUBLE, NULL::DOUBLE, max(last_seen)
+  FROM open_state GROUP BY ALL
+)
+SELECT * FROM all_runs
 ORDER BY lane, runs DESC, outcome`,
 		RollupSQL: `
 SELECT coalesce(lane, '(by hand)') AS lane, coalesce(outcome, '(none)') AS outcome,
@@ -146,14 +152,20 @@ ORDER BY lane, runs DESC, outcome`,
 	},
 	{
 		Name:    "recent",
-		Help:    "the latest runs, newest first, with their trace ids (--lane or --label to pick)",
+		Help:    "the latest runs, newest first, with their trace ids; a running session is (open), a quiet one (stale) (--lane or --label to pick)",
 		Since:   24 * time.Hour,
-		Signals: []string{store.Traces},
+		Signals: []string{store.Traces, store.Logs},
 		SQL: `
-SELECT time, coalesce(lane, '(by hand)') AS lane, item_key AS item, actor, coalesce(outcome, '(none)') AS outcome,
-       model, round(duration_ms / 1000, 1) AS duration_s, round(cost_usd, 4) AS cost_usd, trace_id
-FROM spans
-WHERE name = 'ynh.run' AND time >= $since AND time < $until AND ($lane = '' OR lane = $lane) AND labels_match(labels, $labels)
+WITH ` + openRunsCTE + `, all_runs AS (
+  SELECT time, coalesce(lane, '(by hand)') AS lane, item_key AS item, actor, coalesce(outcome, '(none)') AS outcome,
+         model, round(duration_ms / 1000, 1) AS duration_s, round(cost_usd, 4) AS cost_usd, trace_id
+  FROM spans
+  WHERE name = 'ynh.run' AND time >= $since AND time < $until AND ($lane = '' OR lane = $lane) AND labels_match(labels, $labels)
+  UNION ALL
+  SELECT started, coalesce(lane, '(by hand)'), item_key, actor, outcome, NULL, NULL::DOUBLE, NULL::DOUBLE, trace_id
+  FROM open_state
+)
+SELECT * FROM all_runs
 ORDER BY time DESC
 LIMIT 200`,
 	},
