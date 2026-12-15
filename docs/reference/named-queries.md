@@ -51,8 +51,8 @@ A seat launched with `ynh run` writes a `ynh.session` span and never a `ynh.run`
 `ynh agent run`'s alone). So a seat that is running shows from its `ynh.session.started` event as the
 outcome `(open)`, one row for each lane, with no median or cost. When its `ynh.session` span arrives it
 stays listed as a closed run: its outcome is the span's `ynh.session.outcome` (`exited`, `failed`,
-`signalled`), and its median is the span's duration, with no cost. An agent run, whose trace also holds a
-`ynh.run` span, is counted once, from that span. A session with no vendor span for 30 minutes
+`signalled`), and its median is the span's duration, with no cost. An agent run is counted from its own `ynh.run`
+span, so a seat and an agent run that share a trace are each counted once. A session with no vendor span for 30 minutes
 (`QuietAfter`), or none since it started, shows as `(stale)` instead: a crashed session never sends its
 span. The quiet time is measured to the end of the window, so a window that ends in the past shows what
 was open then. Windows longer than 7 days read the rollups, which hold no open runs and no `ynh run` seats.

@@ -44,13 +44,14 @@ var openRunsCTE = fmt.Sprintf(`open_runs AS (
 
 // endedRunsCTE is the CTE named ended_runs: a seat launched with ynh run writes a ynh.session span
 // when it ends and never a ynh.run span (ynh.run is ynh agent run's alone), so without it the seat
-// would leave runs and recent the moment it closed. One row for each ynh.session span in the window
-// whose trace holds no ynh.run span, which is an agent run already counted from that span: no run
-// is counted twice. Its outcome is the span's ynh.session.outcome, and its duration the span's.
+// would leave runs and recent the moment it closed. One row for each ynh.session span in the window,
+// whatever else shares its trace: ynh agent run never writes ynh.session, so a ynh.session span is
+// always a distinct ynh run launch, and a ynh.run span in the same trace (a parent or a child, since
+// both join an inherited TRACEPARENT) is a different run, counted from its own span. Its outcome is
+// the span's ynh.session.outcome, and its duration the span's.
 const endedRunsCTE = `ended_runs AS (
   SELECT time, lane, item_key, actor, trace_id, duration_ms,
          coalesce(pick(resource, attributes, 'ynh.session.outcome'), '(none)') AS outcome
   FROM spans
   WHERE name = 'ynh.session' AND time >= $since AND time < $until AND ($lane = '' OR lane = $lane) AND labels_match(labels, $labels)
-    AND trace_id NOT IN (SELECT trace_id FROM spans WHERE name = 'ynh.run' AND trace_id IS NOT NULL)
 )`
