@@ -12,7 +12,7 @@ import (
 // Claude Code sends that are not on that list, and ynr doctor reports them, names only, never
 // values. Moving the pin means re-running scripts/probe-claude-code-otel.sh against the new
 // version and updating claude-code-attributes.txt and this constant together.
-const ClaudeCodePin = "2.1.326"
+const ClaudeCodePin = "2.1.347"
 
 // claudeCodeScope is the prefix of the instrumentation scope names Claude Code exports under.
 // Only records under it are checked: another vendor's names are not on this list.

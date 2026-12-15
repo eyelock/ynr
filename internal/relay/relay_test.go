@@ -973,3 +973,30 @@ func TestClaudeCodeList(t *testing.T) {
 		}
 	}
 }
+
+// TestScrubber_StripsContentNames: the prompt, reply and request-context names Claude Code puts on
+// its spans and events go at ynr, whatever the vendor's own redaction left in them, while the
+// counts beside them stay.
+func TestScrubber_StripsContentNames(t *testing.T) {
+	s := newScrubber("")
+	m := pcommon.NewMap()
+	for _, k := range []string{"user_prompt", "prompt_text", "prompt", "response", "llm_request.context", "full_command", "bash_argv0", "gen_ai.tool.definitions"} {
+		m.PutStr(k, "secret words")
+	}
+	m.PutInt("gen_ai.usage.input_tokens", 12)
+	m.PutStr("gen_ai.response.model", "claude-opus-5-5")
+	m.PutInt("user_prompt_length", 3)
+	if n := s.attrs(m); n != 8 {
+		t.Errorf("dropped %d, want 8", n)
+	}
+	for _, k := range []string{"user_prompt", "prompt_text", "prompt", "response", "llm_request.context", "full_command", "bash_argv0", "gen_ai.tool.definitions"} {
+		if _, ok := m.Get(k); ok {
+			t.Errorf("%s kept", k)
+		}
+	}
+	for _, k := range []string{"gen_ai.usage.input_tokens", "gen_ai.response.model", "user_prompt_length"} {
+		if _, ok := m.Get(k); !ok {
+			t.Errorf("%s lost", k)
+		}
+	}
+}

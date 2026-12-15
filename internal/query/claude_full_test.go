@@ -238,3 +238,80 @@ func TestClaudeQueriesOnAnEmptyStore(t *testing.T) {
 		}
 	}
 }
+
+// TestCostBySeatJoinsVendorSpansByRun: ynr #198. The vendor's llm_request spans carry the
+// ynh.session.id and no harness name; cost sums them into their run by that id, names the seat
+// from the ynh.session span, counts each run once, and --label picks one seat's runs. A run with
+// no vendor span still counts what its ynh.run span reported.
+func TestCostBySeatJoinsVendorSpansByRun(t *testing.T) {
+	r := openStore(t)
+	d := now.Add(-2 * time.Hour)
+	llm := func(trace, id, sid, model string, in, out int, cost float64, labels map[string]any) span {
+		res := map[string]any{"ynh.session.id": sid}
+		for k, v := range labels {
+			res[k] = v
+		}
+		return span{trace: trace, id: id, name: "claude_code.llm_request", start: d, dur: time.Second, res: res,
+			attrs: map[string]any{"model": model, "input_tokens": in, "output_tokens": out, "cost_usd": cost}}
+	}
+	lab := func(v string) map[string]any { return map[string]any{"ynh.label.wheelhouse": v} }
+	ship(t, r, store.Traces, d, "local.a",
+		sessionSpan(t, d, "sess-r", "ryder"), sessionSpan(t, d, "sess-d1", "ynw"),
+		traceLine(t,
+			// two requests of one run (two traces: the join is by session id, not trace id)
+			llm(traceA, "1111111111111111", "sess-r", "claude-opus-5-5", 100, 10, 0.5, lab("ryder")),
+			llm(traceB, "2222222222222222", "sess-r", "claude-opus-5-5", 50, 5, 0.25, lab("ryder")),
+			llm(traceB, "3333333333333333", "sess-d1", "claude-sonnet-5-5", 7, 1, 0.125, lab("ynw")),
+		))
+	got := rows(run(t, r, "cost", Params{}))
+	want := []string{
+		"ryder claude-opus-5-5 1 0.75 150 15 <nil> <nil>",
+		"ynw claude-sonnet-5-5 1 0.125 7 1 <nil> <nil>",
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("cost = %v\nwant %v", got, want)
+	}
+	got = rows(run(t, r, "cost", Params{Labels: []string{"wheelhouse:ryder"}}))
+	if fmt.Sprint(got) != fmt.Sprint(want[:1]) {
+		t.Fatalf("cost --label = %v\nwant %v", got, want[:1])
+	}
+}
+
+// TestCostCountsARunOnceWhenItHasBothARunSpanAndVendorSpans: the guard in costSQL. A run that
+// carries a ynh.run span (with its own cost and tokens) and the vendor's llm_request spans under
+// the same ynh.session.id is counted once, with the vendor spans' numbers; the ynh.run span's
+// numbers are left out, or the run would be summed twice. A run with only a ynh.run span still
+// counts what that span reported.
+func TestCostCountsARunOnceWhenItHasBothARunSpanAndVendorSpans(t *testing.T) {
+	r := openStore(t)
+	d := now.Add(-2 * time.Hour)
+	runSp := func(trace, id, sid, model string, in, out int, cost float64) span {
+		return span{trace: trace, id: id, name: "ynh.run", start: d, dur: time.Minute,
+			res: map[string]any{"ynh.session.id": sid},
+			attrs: map[string]any{"gen_ai.response.model": model, "gen_ai.usage.input_tokens": in,
+				"gen_ai.usage.output_tokens": out, "ynh.run.cost_usd": cost}}
+	}
+	llm := func(trace, id, sid string, in, out int, cost float64) span {
+		return span{trace: trace, id: id, name: "claude_code.llm_request", start: d, dur: time.Second,
+			res:   map[string]any{"ynh.session.id": sid},
+			attrs: map[string]any{"model": "claude-opus-5-5", "input_tokens": in, "output_tokens": out, "cost_usd": cost}}
+	}
+	ship(t, r, store.Traces, d, "local.a",
+		sessionSpan(t, d, "sess-both", "ryder"), sessionSpan(t, d, "sess-only", "ynw"),
+		traceLine(t,
+			// one run with the ynh.run span's totals (900 in, 90 out, 9.0) and two vendor spans (150 in, 15 out, 0.75)
+			runSp(traceA, "1111111111111111", "sess-both", "claude-opus-5-5", 900, 90, 9.0),
+			llm(traceA, "2222222222222222", "sess-both", 100, 10, 0.5),
+			llm(traceA, "3333333333333333", "sess-both", 50, 5, 0.25),
+			// a run with the ynh.run span only
+			runSp(traceB, "4444444444444444", "sess-only", "claude-sonnet-5-5", 7, 1, 0.125),
+		))
+	got := rows(run(t, r, "cost", Params{}))
+	want := []string{
+		"ryder claude-opus-5-5 1 0.75 150 15 <nil> <nil>",
+		"ynw claude-sonnet-5-5 1 0.125 7 1 <nil> <nil>",
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("cost = %v\nwant %v", got, want)
+	}
+}

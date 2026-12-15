@@ -214,21 +214,14 @@ ORDER BY tree.path, t.span_id`,
 	},
 	{
 		Name:    "cost",
-		Help:    "what runs cost and the tokens they used, by model, as the runners reported it",
+		Help:    "what runs cost and the tokens they used, by seat and model: vendor spans summed into their run by ynh.session.id (--label wheelhouse:<name> or seat:<command> to pick)",
 		Since:   7 * 24 * time.Hour,
-		Signals: []string{store.Traces},
-		SQL: `
-SELECT coalesce(model, '(unknown)') AS model, count(*) AS runs,
-       round(sum(cost_usd), 4) AS cost_usd,
-       sum(TRY_CAST(attr(attributes, 'gen_ai.usage.input_tokens') AS BIGINT)) AS input_tokens,
-       sum(TRY_CAST(attr(attributes, 'gen_ai.usage.output_tokens') AS BIGINT)) AS output_tokens
-FROM spans
-WHERE name = 'ynh.run' AND time >= $since AND time < $until AND ($lane = '' OR lane = $lane) AND labels_match(labels, $labels)
-GROUP BY ALL
-ORDER BY cost_usd DESC NULLS LAST, model`,
+		Signals: []string{store.Traces, store.Logs},
+		SQL:     costSQL,
 		RollupSQL: `
-SELECT coalesce(model, '(unknown)') AS model, sum(runs) AS runs, round(sum(cost_usd), 4) AS cost_usd,
-       sum(input_tokens) AS input_tokens, sum(output_tokens) AS output_tokens
+SELECT '(all seats)' AS seat, coalesce(model, '(unknown)') AS model, sum(runs) AS runs, round(sum(cost_usd), 4) AS cost_usd,
+       sum(input_tokens) AS input_tokens, sum(output_tokens) AS output_tokens,
+       NULL::BIGINT AS cache_read_tokens, NULL::BIGINT AS cache_creation_tokens
 FROM run_rollups
 WHERE $lane = '' OR lane = $lane
 GROUP BY ALL

@@ -33,6 +33,16 @@ var Stripped = []string{
 	"process.executable.path",
 	"tool_input",
 	"tool_parameters",
+	// Content Claude Code puts on its spans and events: the prompt, the reply, the request context,
+	// the command line and the tool schemas. ynr strips them itself, whatever the vendor redacts.
+	"user_prompt",
+	"prompt_text",
+	"prompt",
+	"response",
+	"llm_request.context",
+	"full_command",
+	"bash_argv0",
+	"gen_ai.tool.definitions",
 }
 
 // email matches a value that is an email address and nothing else. Only a whole value counts, so a

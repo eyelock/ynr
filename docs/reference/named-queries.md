@@ -113,16 +113,25 @@ One trace's spans as a tree. The argument is the trace id, in any case.
 
 ## cost
 
-What runs cost and the tokens they used, by model, as the runners reported them: ynr never prices
-tokens.
+What runs cost and the tokens they used, by seat and model, as the runners reported them: ynr never
+prices tokens.
+
+A run is one `ynh.session.id`, one launch. The vendor's own `claude_code.llm_request` spans carry
+that id and are summed into their run by it (a span with no session id is joined by its trace id
+instead). A run with vendor spans counts what they report, and its `ynh.run` span is left out so the
+run is not counted twice; a run with no vendor span counts what its `ynh.run` span reported. A
+`--label wheelhouse:<name>` or `seat:<command>` picks runs by label.
 
 | Column | Meaning |
 |---|---|
-| `model` | `gen_ai.response.model`, else `gen_ai.request.model`, else `(unknown)`. |
-| `runs` | How many runs. |
-| `cost_usd` | The summed `ynh.run.cost_usd`. |
-| `input_tokens` | The summed `gen_ai.usage.input_tokens`. |
-| `output_tokens` | The summed `gen_ai.usage.output_tokens`. |
+| `seat` | The seat the run's `ynh.session` record names, else `(unknown)`. A window long enough to read the rollups keeps no seat and shows `(all seats)`. |
+| `model` | `gen_ai.response.model`, else `model`, else the span's model, else `(unknown)`. |
+| `runs` | How many runs (distinct session ids). |
+| `cost_usd` | The summed `cost_usd` of the vendor spans, or of the `ynh.run` span for a run with none. |
+| `input_tokens` | The summed `gen_ai.usage.input_tokens` (or `input_tokens`). |
+| `output_tokens` | The summed `gen_ai.usage.output_tokens` (or `output_tokens`). |
+| `cache_read_tokens` | The summed `gen_ai.usage.cache_read.input_tokens` (or `cache_read_tokens`). Empty on the rollups. |
+| `cache_creation_tokens` | The summed `gen_ai.usage.cache_write.input_tokens` (or `cache_creation_tokens`). Empty on the rollups. |
 
 Ordered by cost, highest first.
 

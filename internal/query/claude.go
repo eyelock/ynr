@@ -114,3 +114,35 @@ WHERE event IN ('api_request', 'claude_code.api_request')
 GROUP BY ALL
 ORDER BY day DESC, cost_usd DESC NULLS LAST, seat, agent`,
 }
+
+// costSQL is the cost query: a run is one ynh.session.id, one launch (ynw-isro1), and the vendor's
+// own llm_request spans are summed into it by that id; the trace id is only a second link, used
+// for a run that carries no session id. A run with vendor spans counts what they report; one
+// without counts what its ynh.run span reported, so a runner that reports only on the ynh.run span
+// still shows. A run is named a seat by the same sessions CTE the seats query uses.
+const costSQL = `
+WITH ` + sessionSeats + `, usage AS (
+  SELECT coalesce(pick(resource, attributes, 'ynh.session.id'), trace_id) AS run,
+         name = 'claude_code.llm_request' AS vendor,
+         ` + seatSQL + ` AS seat,
+         coalesce(attr(attributes, 'gen_ai.response.model'), attr(attributes, 'model'), model) AS model,
+         TRY_CAST(coalesce(attr(attributes, 'gen_ai.usage.input_tokens'), attr(attributes, 'input_tokens')) AS BIGINT) AS input_tokens,
+         TRY_CAST(coalesce(attr(attributes, 'gen_ai.usage.output_tokens'), attr(attributes, 'output_tokens')) AS BIGINT) AS output_tokens,
+         TRY_CAST(coalesce(attr(attributes, 'gen_ai.usage.cache_read.input_tokens'), attr(attributes, 'cache_read_tokens')) AS BIGINT) AS cache_read_tokens,
+         TRY_CAST(coalesce(attr(attributes, 'gen_ai.usage.cache_write.input_tokens'), attr(attributes, 'cache_creation_tokens')) AS BIGINT) AS cache_creation_tokens,
+         coalesce(cost_usd, TRY_CAST(attr(attributes, 'cost_usd') AS DOUBLE)) AS cost_usd
+  FROM spans
+  LEFT JOIN sessions s ON s.sid = pick(resource, attributes, 'ynh.session.id')
+  WHERE name IN ('ynh.run', 'claude_code.llm_request')
+    AND time >= $since AND time < $until AND ($lane = '' OR lane = $lane) AND labels_match(labels, $labels)
+), kept AS (
+  SELECT *, bool_or(vendor) OVER (PARTITION BY run) AS has_vendor FROM usage
+)
+SELECT seat, coalesce(model, '(unknown)') AS model, count(DISTINCT run) AS runs,
+       round(sum(cost_usd), 4) AS cost_usd,
+       sum(input_tokens) AS input_tokens, sum(output_tokens) AS output_tokens,
+       sum(cache_read_tokens) AS cache_read_tokens, sum(cache_creation_tokens) AS cache_creation_tokens
+FROM kept
+WHERE vendor OR NOT has_vendor
+GROUP BY ALL
+ORDER BY cost_usd DESC NULLS LAST, seat, model`
