@@ -47,12 +47,19 @@ Runs by outcome for each lane.
 
 Ordered by lane, then runs descending, then outcome.
 
-A seat that is running has no `ynh.run` span yet, so it shows from its `ynh.session.started` event
-as the outcome `(open)`, one row for each lane, with no median or cost. It stops showing as open when its
-`ynh.session` span arrives. A session with no vendor span for 30 minutes (`QuietAfter`), or none
-since it started, shows as `(stale)` instead: a crashed session never sends its span. The quiet time is
-measured to the end of the window, so a window that ends in the past shows what was open then. Windows
-longer than 7 days read the rollups, which hold no open runs.
+A seat launched with `ynh run` writes a `ynh.session` span and never a `ynh.run` span (`ynh.run` is
+`ynh agent run`'s alone). So a seat that is running shows from its `ynh.session.started` event as the
+outcome `(open)`, one row for each lane, with no median or cost. When its `ynh.session` span arrives it
+stays listed as a closed run: its outcome is the span's `ynh.session.outcome` (`exited`, `failed`,
+`signalled`), and its median is the span's duration, with no cost. An agent run, whose trace also holds a
+`ynh.run` span, is counted once, from that span. A session with no vendor span for 30 minutes
+(`QuietAfter`), or none since it started, shows as `(stale)` instead: a crashed session never sends its
+span. The quiet time is measured to the end of the window, so a window that ends in the past shows what
+was open then. Windows longer than 7 days read the rollups, which hold no open runs and no `ynh run` seats.
+
+A query reads only the batches received in its window, an hour either side. A seat that started before
+that, and is still running, is not read, so it does not show as open: widen `--since` to reach back past
+the start of the longest-running seat, such as `--since 7d`.
 
 ## recent
 
@@ -64,7 +71,7 @@ The latest runs, newest first.
 | `lane` | The lane id, or `(by hand)`. |
 | `item` | The work item key. |
 | `actor` | The `user.name` handle of the person on the run, or `(erased)` if it is on the erasure list. |
-| `outcome` | The outcome, or `(none)`; `(open)` or `(stale)` for a session that has not ended (see [runs](#runs)), with no model, duration or cost. |
+| `outcome` | The outcome, or `(none)`; `(open)` or `(stale)` for a session that has not ended (see [runs](#runs)), with no model, duration or cost. A finished `ynh run` seat shows its `ynh.session` outcome and duration, with no model or cost. |
 | `model` | The model. |
 | `duration_s` | The duration in seconds. |
 | `cost_usd` | The cost. |

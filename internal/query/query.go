@@ -129,7 +129,7 @@ var Catalogue = []Query{
 		Since:   24 * time.Hour,
 		Signals: []string{store.Traces, store.Logs},
 		SQL: `
-WITH ` + openRunsCTE + `, all_runs AS (
+WITH ` + openRunsCTE + `, ` + endedRunsCTE + `, all_runs AS (
   SELECT coalesce(lane, '(by hand)') AS lane, coalesce(outcome, '(none)') AS outcome,
          count(*) AS runs, round(median(duration_ms) / 1000, 1) AS median_s,
          round(sum(cost_usd), 4) AS cost_usd, max(time) AS last
@@ -139,6 +139,9 @@ WITH ` + openRunsCTE + `, all_runs AS (
   UNION ALL
   SELECT coalesce(lane, '(by hand)'), outcome, count(*), NULL::DOUBLE, NULL::DOUBLE, max(last_seen)
   FROM open_state GROUP BY ALL
+  UNION ALL
+  SELECT coalesce(lane, '(by hand)'), outcome, count(*), round(median(duration_ms) / 1000, 1), NULL::DOUBLE, max(time)
+  FROM ended_runs GROUP BY ALL
 )
 SELECT * FROM all_runs
 ORDER BY lane, runs DESC, outcome`,
@@ -156,7 +159,7 @@ ORDER BY lane, runs DESC, outcome`,
 		Since:   24 * time.Hour,
 		Signals: []string{store.Traces, store.Logs},
 		SQL: `
-WITH ` + openRunsCTE + `, all_runs AS (
+WITH ` + openRunsCTE + `, ` + endedRunsCTE + `, all_runs AS (
   SELECT time, coalesce(lane, '(by hand)') AS lane, item_key AS item, actor, coalesce(outcome, '(none)') AS outcome,
          model, round(duration_ms / 1000, 1) AS duration_s, round(cost_usd, 4) AS cost_usd, trace_id
   FROM spans
@@ -164,6 +167,9 @@ WITH ` + openRunsCTE + `, all_runs AS (
   UNION ALL
   SELECT started, coalesce(lane, '(by hand)'), item_key, actor, outcome, NULL, NULL::DOUBLE, NULL::DOUBLE, trace_id
   FROM open_state
+  UNION ALL
+  SELECT time, coalesce(lane, '(by hand)'), item_key, actor, outcome, NULL, round(duration_ms / 1000, 1), NULL::DOUBLE, trace_id
+  FROM ended_runs
 )
 SELECT * FROM all_runs
 ORDER BY time DESC

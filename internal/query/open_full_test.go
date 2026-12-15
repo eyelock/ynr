@@ -33,8 +33,8 @@ func TestOpenRunsOpenClosedStale(t *testing.T) {
 	for _, row := range res.Rows {
 		got[row[col(t, res, "outcome")].(string)]++
 	}
-	if got[OutcomeOpen] != 1 || got[OutcomeStale] != 1 || len(res.Rows) != 2 {
-		t.Fatalf("recent = %v (want one open, one stale, the ended session in neither)", rows(res))
+	if got[OutcomeOpen] != 1 || got[OutcomeStale] != 1 || len(res.Rows) != 3 {
+		t.Fatalf("recent = %v (want one open, one stale, and the ended session as a closed run)", rows(res))
 	}
 	res = run(t, r, "runs", Params{})
 	o, runs := col(t, res, "outcome"), col(t, res, "runs")
@@ -43,6 +43,40 @@ func TestOpenRunsOpenClosedStale(t *testing.T) {
 		counts[row[o].(string)] += row[runs].(int64)
 	}
 	if counts[OutcomeOpen] != 1 || counts[OutcomeStale] != 1 {
+		t.Fatalf("runs = %v", rows(res))
+	}
+}
+
+// An ended ynh run seat shows in runs and recent as a closed run, from its ynh.session span: that
+// span's outcome and duration. An agent run, whose trace also holds a ynh.run span, is counted once.
+func TestEndedSessionShowsClosedWithoutDoubleCounting(t *testing.T) {
+	r := openFixture(t)
+	agent := span{trace: traceB, id: "bbbbbbbbbbbbbbbb", name: "ynh.run", start: now.Add(-3 * time.Hour), dur: time.Minute,
+		attrs: map[string]any{"ynh.run.outcome": "agent-done"}}
+	sess := span{trace: traceB, id: "cccccccccccccccc", name: "ynh.session", start: now.Add(-3 * time.Hour), dur: time.Minute,
+		res: map[string]any{"service.name": "ynh"}, attrs: map[string]any{"ynh.session.id": "agent", "ynh.session.outcome": "agent-done"}}
+	seat := span{trace: traceA, id: "dddddddddddddddd", name: "ynh.session", start: now.Add(-90 * time.Minute), dur: 90 * time.Second,
+		res: map[string]any{"service.name": "ynh"}, attrs: map[string]any{"ynh.session.id": "seat", "ynh.session.outcome": "failed"}}
+	ship(t, r, store.Traces, now.Add(-time.Hour), "local.a", traceLine(t, agent), traceLine(t, sess), traceLine(t, seat))
+	res := run(t, r, "recent", Params{})
+	o, d := col(t, res, "outcome"), col(t, res, "duration_s")
+	got := map[string][]any{}
+	for _, row := range res.Rows {
+		got[row[o].(string)] = append(got[row[o].(string)], row[d])
+	}
+	if len(got["failed"]) != 1 || got["failed"][0] != 90.0 {
+		t.Fatalf("recent = %v (want the ended seat as one closed run, failed, 90s)", rows(res))
+	}
+	if len(got["agent-done"]) != 1 {
+		t.Fatalf("recent = %v (want the agent run once, from its ynh.run span)", rows(res))
+	}
+	res = run(t, r, "runs", Params{})
+	o, n := col(t, res, "outcome"), col(t, res, "runs")
+	counts := map[string]int64{}
+	for _, row := range res.Rows {
+		counts[row[o].(string)] += row[n].(int64)
+	}
+	if counts["failed"] != 1 || counts["agent-done"] != 1 {
 		t.Fatalf("runs = %v", rows(res))
 	}
 }
