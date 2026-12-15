@@ -219,3 +219,13 @@ tool.
   `response`, `full_command` and others); none is added to the allowlist, so each is dropped from
   rollups, and adding them to the relay list (`claude-code-attributes.txt`) is a separate step
   that comes with moving the pin.
+- 2026-12-14: the pin moved from Claude Code 2.1.326 to 2.1.347 (ynw-isro1, ynr #198, ynr #200). No
+  probe was run for this move: the 23 names added to `claude-code-attributes.txt` are the ones the
+  2026-12-12 probe (human-approved, run once, at 2.1.346) saw outside the list, and the 55 names added
+  after review are the ones a standing relay received from Claude Code 2.1.347 between 2026-12-13 and
+  2026-12-14 (names read from `ynr doctor`'s record of them). Each of those 55 was read by the shape of
+  its values in the real spool (type, length, how many distinct values; enum and count values only),
+  and none carries content. The list header says so. The relay now strips the content names itself
+  (`user_prompt`, `prompt_text`, `prompt`, `response`, `llm_request.context`, `full_command`,
+  `bash_argv0`, `gen_ai.tool.definitions`), so they are on the list and stripped. The probe is not yet
+  re-run at 2.1.347; it needs a human's approval, and the item stays open in ynr #162.
