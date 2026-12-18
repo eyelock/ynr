@@ -15,11 +15,14 @@ Expected:
 ```text
 Named queries (ynr query <name> [argument] [--store <url>] [--since 7d] [--until <time>] [--lane <id>] [--label key:value]...
   [--format text|json] [--socket <path>] [--spool <root>] [--erase <file>]):
+  accounts          Claude Code's tokens, cost and active time by day for each hashed account (default --since 7d)
   cost              what runs cost and the tokens they used, by seat and model: vendor spans summed into their run by ynh.session.id (--label wheelhouse:<name> or seat:<command> to pick) (default --since 7d)
   item <item key>   what happened to one work item, by its key: its steps, runs, claims and events in order (default --since 7d)
   items             the work items seen lately, most recent first, with their last outcome and how many times a seat claimed them (default --since 7d)
-  recent            the latest runs, newest first, with their trace ids (--lane or --label to pick) (default --since 1d)
-  runs              runs by outcome for each lane (--lane or --label to pick) (default --since 1d)
+  recent            the latest runs, newest first, with their trace ids; a running session is (open), a quiet one (stale) (--lane or --label to pick) (default --since 1d)
+  runs              runs by outcome for each lane, running sessions as (open) and quiet ones as (stale) (--lane or --label to pick) (default --since 1d)
+  seats             Claude Code's tokens, cost and active time by day for each seat (named by ynh's launch records, joined by ynh.session.id) (default --since 7d)
+  subagents         Claude Code's requests, tokens, cost and request time by day for each seat's subagents (default --since 7d)
   trace <trace id>  one trace's spans as a tree, by trace id (default --since 7d)
 ```
 
@@ -49,9 +52,9 @@ ynr query recent
 Expected:
 
 ```text
-time                 lane                                     item                       outcome    model              duration_s  cost_usd  trace_id
-2026-10-08 10:30:31  github.com/example/factory#lint-paydown  github.com/eyelock/ynr#12  budget     claude-sonnet-5-5  42          0.2144    9a3c1f0e5d7b4a2c8e6f1d0b3a5c7e92
-2026-10-08 10:30:17  github.com/example/factory#lint-paydown  github.com/eyelock/ynr#12  converged  claude-sonnet-5-5  42          0.0731    5b8efff798038103d269b633813fc60c
+time                 lane                                     item                       actor  outcome    model              duration_s  cost_usd  trace_id
+2026-10-08 10:30:31  github.com/example/factory#lint-paydown  github.com/eyelock/ynr#12  -      budget     claude-sonnet-5-5  42          0.2144    9a3c1f0e5d7b4a2c8e6f1d0b3a5c7e92
+2026-10-08 10:30:17  github.com/example/factory#lint-paydown  github.com/eyelock/ynr#12  -      converged  claude-sonnet-5-5  42          0.0731    5b8efff798038103d269b633813fc60c
 ```
 
 Newest first, each with the trace id you can pass to `ynr query trace`.
@@ -65,12 +68,12 @@ ynr query items
 Expected:
 
 ```text
-item                       lane                                     first_seen           last_seen            steps  traces  last_outcome
-github.com/eyelock/ynr#12  github.com/example/factory#lint-paydown  2026-10-08 10:30:17  2026-10-08 10:30:31  0      2       budget
+item                       lane                                     first_seen           last_seen            steps  traces  claims  sessions  last_outcome
+github.com/eyelock/ynr#12  github.com/example/factory#lint-paydown  2026-10-08 10:30:17  2026-10-08 10:30:31  0      2       0       0         budget
 ```
 
 Both runs were about the same item, so there is one line: two traces, and the last outcome was
-`budget`. `steps` is 0 because the runs you posted carry no `ynf.step.id`, which ynf sets.
+`budget`. `steps` is 0 because the runs you posted carry no `ynf.step.id`, which ynf sets. `claims` and `sessions` are 0 because nothing posted a claim event; a Wheelhouse seat's claims fill them.
 
 ## One item's history
 
@@ -81,14 +84,14 @@ ynr query item github.com/eyelock/ynr#12
 Expected:
 
 ```text
-time                 record  name                     service  outcome    duration_ms  step_id  trace_id                          span_id
-2026-10-08 10:30:17  span    claude_code.interaction  ynh      -          42000        -        5b8efff798038103d269b633813fc60c  d269b633813fc60c
-2026-10-08 10:30:17  span    ynh.run                  ynh      converged  42000        -        5b8efff798038103d269b633813fc60c  5b8efff798038103
-2026-10-08 10:30:31  span    claude_code.interaction  ynh      -          42000        -        9a3c1f0e5d7b4a2c8e6f1d0b3a5c7e92  8e6f1d0b3a5c7e92
-2026-10-08 10:30:31  span    ynh.run                  ynh      budget     42000        -        9a3c1f0e5d7b4a2c8e6f1d0b3a5c7e92  9a3c1f0e5d7b4a2c
+time                 record  name                     service  actor  outcome    duration_ms  step_id  trace_id                          span_id           session  seat
+2026-10-08 10:30:17  span    claude_code.interaction  ynh      -      -          42000        -        5b8efff798038103d269b633813fc60c  d269b633813fc60c  -        -
+2026-10-08 10:30:17  span    ynh.run                  ynh      -      converged  42000        -        5b8efff798038103d269b633813fc60c  5b8efff798038103  -        -
+2026-10-08 10:30:31  span    claude_code.interaction  ynh      -      -          42000        -        9a3c1f0e5d7b4a2c8e6f1d0b3a5c7e92  8e6f1d0b3a5c7e92  -        -
+2026-10-08 10:30:31  span    ynh.run                  ynh      -      budget     42000        -        9a3c1f0e5d7b4a2c8e6f1d0b3a5c7e92  9a3c1f0e5d7b4a2c  -        -
 ```
 
-Every span and event that carries the item's key, in time order.
+Every span and event that carries the item's key, in time order. `actor`, `session` and `seat` are `-` here for the same reason: the spans you posted name none, and a claim event would.
 
 ## One trace
 
@@ -99,9 +102,9 @@ ynr query trace 9a3c1f0e5d7b4a2c8e6f1d0b3a5c7e92
 Expected:
 
 ```text
-time                 name                       service  kind      status  outcome  duration_ms  span_id           parent_span_id
-2026-10-08 10:30:31  ynh.run                    ynh      internal  ok      budget   42000        9a3c1f0e5d7b4a2c  -
-2026-10-08 10:30:31    claude_code.interaction  ynh      internal  ok      -        42000        8e6f1d0b3a5c7e92  9a3c1f0e5d7b4a2c
+time                 name                       service  actor  kind      status  outcome  duration_ms  span_id           parent_span_id
+2026-10-08 10:30:31  ynh.run                    ynh      -      internal  ok      budget   42000        9a3c1f0e5d7b4a2c  -
+2026-10-08 10:30:31    claude_code.interaction  ynh      -      internal  ok      -        42000        8e6f1d0b3a5c7e92  9a3c1f0e5d7b4a2c
 ```
 
 The spans as a tree: the child is indented under its parent.

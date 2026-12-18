@@ -169,7 +169,7 @@ templ itemPage(key, since string, t Table) {
 			<h1><span class="muted">Item</span> { key }</h1>
 			@windowPicker("/item", since, url.Values{"key": {key}})
 		</div>
-		<p class="muted">Its steps, runs and events in order. Follow a trace id for the step's waterfall.</p>
+		<p class="muted">Its steps, runs, claims and events in order. Follow a trace id for the step's waterfall.</p>
 		<section class="panel">
 			@dataTable(t, "Nothing recorded for this item in this window.")
 		</section>
