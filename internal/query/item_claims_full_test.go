@@ -59,8 +59,8 @@ func TestItemsFillFromClaims(t *testing.T) {
 	}
 	want := map[string][]any{
 		"ynw-aaa": {int64(1), int64(1), "closed"},
-		"ynw-bbb": {int64(2), int64(2), "released"},
-		"ynw-ccc": {int64(1), int64(1), nil},
+		"ynw-bbb": {int64(2), int64(2), "claimed"}, // released by s1, then claimed again by s2
+		"ynw-ccc": {int64(1), int64(1), "claimed"},
 	}
 	if len(got) != 3 {
 		t.Fatalf("items = %v", rows(res))
@@ -74,9 +74,16 @@ func TestItemsFillFromClaims(t *testing.T) {
 	}
 }
 
-// A session claiming two beads shows two items, on one session.
+// A session claiming two beads shows two items, both claimed in that one session.
 func TestOneSessionTwoItems(t *testing.T) {
-	res := run(t, claimFixture(t), "items", Params{})
+	res := run(t, claimFixture(t), "item", Params{Arg: "ynw-aaa"})
+	a := res.Rows[0][col(t, res, "session")]
+	res = run(t, claimFixture(t), "item", Params{Arg: "ynw-bbb"})
+	b := res.Rows[0][col(t, res, "session")]
+	if a != "s1" || b != "s1" {
+		t.Fatalf("first claims were in sessions %v and %v, want both s1", a, b)
+	}
+	res = run(t, claimFixture(t), "items", Params{})
 	n := 0
 	for _, row := range res.Rows {
 		if row[col(t, res, "item")] == "ynw-aaa" || row[col(t, res, "item")] == "ynw-bbb" {

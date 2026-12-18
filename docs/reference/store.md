@@ -68,7 +68,7 @@ of `records`, and when it was `compacted`.
 A part has one row for each record. For spans the columns are `record_id`, `time`, `end_time`,
 `duration_ms`, `trace_id`, `span_id`, `parent_span_id`, `name`, `kind`, `status`, `status_message`,
 then the promoted columns listed in [Named queries](named-queries.md#promoted-columns) (`service`,
-`item_key`, `step_id`, `run_id`, `lane`, `harness`, `focus`, `repo`, `outcome`, `actor`, `model`,
+`item_key`, `step_id`, `run_id`, `session_id`, `lane`, `harness`, `focus`, `repo`, `outcome`, `actor`, `model`,
 `provenance`, `collector_id`, `collector_instance`, `received_at`), `labels` (a map of the
 `ynh.label.<key>` resource attributes; a part written before it existed reads as NULL), `cost_usd`, `scope`, the `resource` and `attributes` as lists of
 key and value, and the batch `file` the record came from. Logs and metric points have the columns

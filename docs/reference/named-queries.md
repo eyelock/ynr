@@ -85,12 +85,12 @@ The work items seen lately, most recent first.
 |---|---|
 | `item` | The item key. |
 | `lane` | A lane id seen for it. |
-| `first_seen`, `last_seen` | The earliest and latest span time. |
+| `first_seen`, `last_seen` | The earliest and latest span time or claim event time. |
 | `steps` | How many distinct `ynf.step.id` values. |
 | `traces` | How many distinct traces. |
 | `claims` | How many `ynh.item.claimed` events (see [item claims](#item-claims)). |
 | `sessions` | How many distinct sessions claimed it. |
-| `last_outcome` | The outcome of the latest span that has one, else `closed` or `released` from the latest claim event. |
+| `last_outcome` | The outcome of the latest span or claim event that has one: a span's outcome, else `closed`, `released` or `claimed` from the claim event. A bead claimed again after a release reads `claimed`. |
 
 ## item
 

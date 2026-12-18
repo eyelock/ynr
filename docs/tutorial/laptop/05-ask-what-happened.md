@@ -16,8 +16,8 @@ Expected:
 Named queries (ynr query <name> [argument] [--store <url>] [--since 7d] [--until <time>] [--lane <id>] [--label key:value]...
   [--format text|json] [--socket <path>] [--spool <root>] [--erase <file>]):
   cost              what runs cost and the tokens they used, by seat and model: vendor spans summed into their run by ynh.session.id (--label wheelhouse:<name> or seat:<command> to pick) (default --since 7d)
-  item <item key>   what happened to one work item, by its key: its steps, runs and events in order (default --since 7d)
-  items             the work items seen lately, most recent first, with their last outcome (default --since 7d)
+  item <item key>   what happened to one work item, by its key: its steps, runs, claims and events in order (default --since 7d)
+  items             the work items seen lately, most recent first, with their last outcome and how many times a seat claimed them (default --since 7d)
   recent            the latest runs, newest first, with their trace ids (--lane or --label to pick) (default --since 1d)
   runs              runs by outcome for each lane (--lane or --label to pick) (default --since 1d)
   trace <trace id>  one trace's spans as a tree, by trace id (default --since 7d)

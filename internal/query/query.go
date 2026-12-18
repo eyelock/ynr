@@ -200,8 +200,8 @@ WITH seen AS (
 SELECT item_key AS item, any_value(lane) AS lane, min(time) AS first_seen, max(time) AS last_seen,
        count(DISTINCT step_id) AS steps, count(DISTINCT trace_id) AS traces,
        count(*) FILTER (WHERE claim = '` + EventItemClaimed + `') AS claims, count(DISTINCT session_id) AS sessions,
-       arg_max(coalesce(outcome, CASE claim WHEN '` + EventItemClosed + `' THEN 'closed' WHEN '` + EventItemReleased + `' THEN 'released' END), time)
-         FILTER (WHERE outcome IS NOT NULL OR claim IN ('` + EventItemClosed + `', '` + EventItemReleased + `')) AS last_outcome
+       arg_max(coalesce(outcome, CASE claim WHEN '` + EventItemClosed + `' THEN 'closed' WHEN '` + EventItemReleased + `' THEN 'released' WHEN '` + EventItemClaimed + `' THEN 'claimed' END), time)
+         FILTER (WHERE outcome IS NOT NULL OR claim IS NOT NULL) AS last_outcome
 FROM seen
 GROUP BY item_key
 ORDER BY last_seen DESC
