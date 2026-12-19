@@ -82,8 +82,9 @@ func TestEndedSessionShowsClosedWithoutDoubleCounting(t *testing.T) {
 	}
 }
 
-// A ynh run launch with no ynh agent run inside it is a run on its own: its ynh.session.outcome is
-// the promoted outcome, and runs and recent show it (ynr #207).
+// A ynh run launch with no ynh agent run inside it is a run on its own, and runs and recent list it
+// with its outcome (ynr #207). They read the outcome through ended_runs, so this does not cover the
+// promoted column: TestSessionOutcomeIsPromoted does.
 func TestLaunchWithNoAgentRunIsARunWithItsOutcome(t *testing.T) {
 	r := openStore(t)
 	seat := span{trace: traceB, id: "ffffffffffffffff", name: "ynh.session", start: now.Add(-30 * time.Minute), dur: 2 * time.Minute,
@@ -94,6 +95,19 @@ func TestLaunchWithNoAgentRunIsARunWithItsOutcome(t *testing.T) {
 		if len(res.Rows) != 1 || res.Rows[0][col(t, res, "outcome")] != "completed" {
 			t.Fatalf("%s = %v (want the launch as one run, completed)", name, rows(res))
 		}
+	}
+}
+
+// The promoted spans.outcome falls back to ynh.session.outcome (ynr #207); trace reads that column,
+// so it shows the outcome only with the promotion in engine_full.go.
+func TestSessionOutcomeIsPromoted(t *testing.T) {
+	r := openStore(t)
+	seat := span{trace: traceB, id: "ffffffffffffffff", name: "ynh.session", start: now.Add(-30 * time.Minute), dur: 2 * time.Minute,
+		res: map[string]any{"service.name": "ynh"}, attrs: map[string]any{"ynh.session.id": "solo", "ynh.session.outcome": "completed"}}
+	ship(t, r, store.Traces, now.Add(-time.Hour), "local.a", traceLine(t, seat))
+	res := run(t, r, "trace", Params{Arg: traceB})
+	if len(res.Rows) != 1 || res.Rows[0][col(t, res, "outcome")] != "completed" {
+		t.Fatalf("trace = %v (want the session span's outcome, completed)", rows(res))
 	}
 }
 

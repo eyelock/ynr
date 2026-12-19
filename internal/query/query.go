@@ -128,8 +128,8 @@ const (
 	EventItemClosed   = "ynh.item.closed"
 )
 
-// Catalogue is every named query. Runs are ynh.run spans, one per ynh agent run, whether a
-// factory or a person started it; ynf stamps the lane on a factory's.
+// Catalogue is every named query. A run is a ynh.run span (one per ynh agent run, whether a
+// factory or a person started it; ynf stamps the lane on a factory's) or a ynh.session launch.
 var Catalogue = []Query{
 	{
 		Name:    "runs",
