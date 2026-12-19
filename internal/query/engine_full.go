@@ -72,7 +72,7 @@ var promoted = []struct {
 	{"harness", []string{"ynf.lane.harness", "ynh.harness.name"}},
 	{"focus", []string{"ynf.lane.focus", "ynh.run.focus"}},
 	{"repo", []string{"ynf.repo", "vcs.repository.url.full"}},
-	{"outcome", []string{"ynf.outcome", "ynh.run.outcome", "ynm.outcome"}},
+	{"outcome", []string{"ynf.outcome", "ynh.run.outcome", "ynh.session.outcome", "ynm.outcome"}},
 	{"actor", []string{"user.name"}},
 	{"model", []string{"gen_ai.response.model", "gen_ai.request.model"}},
 	{"provenance", []string{"ynr.provenance"}},

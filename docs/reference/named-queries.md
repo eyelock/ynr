@@ -267,7 +267,7 @@ a tool has its own name for the same thing, the first one present wins.
 | `harness` | `ynf.lane.harness`, else `ynh.harness.name` |
 | `focus` | `ynf.lane.focus`, else `ynh.run.focus` |
 | `repo` | `ynf.repo`, else `vcs.repository.url.full` |
-| `outcome` | `ynf.outcome`, else `ynh.run.outcome`, else `ynm.outcome` |
+| `outcome` | `ynf.outcome`, else `ynh.run.outcome`, else `ynh.session.outcome`, else `ynm.outcome` |
 | `actor` | `user.name` |
 | `model` | `gen_ai.response.model`, else `gen_ai.request.model` |
 | `provenance` | `ynr.provenance` |

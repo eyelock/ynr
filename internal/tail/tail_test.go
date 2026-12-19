@@ -62,6 +62,19 @@ func TestDecodeEverySignal(t *testing.T) {
 	}
 }
 
+// A ynh run launch's span carries ynh.session.outcome, which tail shows as the outcome (ynr #207).
+func TestDecodeSessionSpanOutcome(t *testing.T) {
+	line := strings.Replace(spanLine, `"name":"ynh.run"`, `"name":"ynh.session"`, 1)
+	line = strings.Replace(line, `"key":"ynh.run.outcome"`, `"key":"ynh.session.outcome"`, 1)
+	recs, err := Decode([]byte(line), spool.Writer{Class: spool.Local, Rel: "local"}, nil)
+	if err != nil || len(recs) != 1 {
+		t.Fatalf("decode = %v, %v", recs, err)
+	}
+	if recs[0].Name != "ynh.session" || recs[0].Outcome != "converged" {
+		t.Errorf("record = %+v", recs[0])
+	}
+}
+
 type syncBuf struct {
 	mu sync.Mutex
 	b  bytes.Buffer

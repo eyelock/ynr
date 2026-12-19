@@ -261,7 +261,7 @@ func base(res, attrs pcommon.Map, w spool.Writer) Record {
 		Service: pick("service.name"),
 		Lane:    pick(stamp.Lane),
 		Item:    pick(stamp.ItemKey),
-		Outcome: pick("ynf.outcome", "ynh.run.outcome", "ynm.outcome"),
+		Outcome: pick("ynf.outcome", "ynh.run.outcome", "ynh.session.outcome", "ynm.outcome"),
 		Writer:  w.Rel,
 	}
 }
