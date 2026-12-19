@@ -8,7 +8,7 @@ store's records. They need the full build. The list below is the catalogue in
 ynr query <name> [argument] [--since <window>] [--until <time>] [--lane <id>] [--label key:value]... [--format text|json]
 ```
 
-A **run** is a span named `ynh.run`: one `ynh agent run`, whether a factory or a person started it.
+A **run** is a span named `ynh.run` (one `ynh agent run`, whether a factory or a person started it) or a `ynh.session` launch (`ynh run`).
 A **step** is identified by `ynf.step.id`, an **item** by `ynf.item.key`, and a **lane** by `ynf.lane`.
 
 | Query | Argument | Default window | Reads | Limit |
@@ -267,7 +267,7 @@ a tool has its own name for the same thing, the first one present wins.
 | `harness` | `ynf.lane.harness`, else `ynh.harness.name` |
 | `focus` | `ynf.lane.focus`, else `ynh.run.focus` |
 | `repo` | `ynf.repo`, else `vcs.repository.url.full` |
-| `outcome` | `ynf.outcome`, else `ynh.run.outcome`, else `ynm.outcome` |
+| `outcome` | `ynf.outcome`, else `ynh.run.outcome`, else `ynh.session.outcome`, else `ynm.outcome` |
 | `actor` | `user.name` |
 | `model` | `gen_ai.response.model`, else `gen_ai.request.model` |
 | `provenance` | `ynr.provenance` |
