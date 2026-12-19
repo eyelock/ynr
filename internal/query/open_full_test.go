@@ -82,6 +82,21 @@ func TestEndedSessionShowsClosedWithoutDoubleCounting(t *testing.T) {
 	}
 }
 
+// A ynh run launch with no ynh agent run inside it is a run on its own: its ynh.session.outcome is
+// the promoted outcome, and runs and recent show it (ynr #207).
+func TestLaunchWithNoAgentRunIsARunWithItsOutcome(t *testing.T) {
+	r := openStore(t)
+	seat := span{trace: traceB, id: "ffffffffffffffff", name: "ynh.session", start: now.Add(-30 * time.Minute), dur: 2 * time.Minute,
+		res: map[string]any{"service.name": "ynh"}, attrs: map[string]any{"ynh.session.id": "solo", "ynh.session.outcome": "completed"}}
+	ship(t, r, store.Traces, now.Add(-time.Hour), "local.a", traceLine(t, seat))
+	for _, name := range []string{"recent", "runs"} {
+		res := run(t, r, name, Params{})
+		if len(res.Rows) != 1 || res.Rows[0][col(t, res, "outcome")] != "completed" {
+			t.Fatalf("%s = %v (want the launch as one run, completed)", name, rows(res))
+		}
+	}
+}
+
 func TestOpenRunClosesWhenItsSpanArrives(t *testing.T) {
 	r := openFixture(t)
 	ship(t, r, store.Traces, now, "local.a", sessionSpan(t, now.Add(-5*time.Minute), "live", "seat-live"))
