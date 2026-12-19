@@ -64,7 +64,8 @@ var promoted = []struct {
 	keys   []string
 }{
 	{"service", []string{"service.name"}},
-	{"item_key", []string{"ynf.item.key"}},
+	{"item_key", []string{"ynf.item.key", "ynh.item.key"}},
+	{"session_id", []string{"ynh.session.id"}},
 	{"step_id", []string{"ynf.step.id"}},
 	{"run_id", []string{"ynf.run.id"}},
 	{"lane", []string{"ynf.lane"}},

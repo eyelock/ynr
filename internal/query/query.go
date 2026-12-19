@@ -120,6 +120,14 @@ func (q *Query) Check(p Params) error {
 	return nil
 }
 
+// The item events a seat's claim script emits (ynr #199), read like ynf.item.key: an item is the
+// span of time between a claim and its release or close, inside the run named by ynh.session.id.
+const (
+	EventItemClaimed  = "ynh.item.claimed"
+	EventItemReleased = "ynh.item.released"
+	EventItemClosed   = "ynh.item.closed"
+)
+
 // Catalogue is every named query. Runs are ynh.run spans, one per ynh agent run, whether a
 // factory or a person started it; ynf stamps the lane on a factory's.
 var Catalogue = []Query{
@@ -177,33 +185,42 @@ LIMIT 200`,
 	},
 	{
 		Name:    "items",
-		Help:    "the work items seen lately, most recent first, with their last outcome",
+		Help:    "the work items seen lately, most recent first, with their last outcome and how many times a seat claimed them",
 		Since:   7 * 24 * time.Hour,
-		Signals: []string{store.Traces},
+		Signals: []string{store.Traces, store.Logs},
 		SQL: `
+WITH seen AS (
+  SELECT item_key, lane, time, step_id, trace_id, outcome, NULL AS claim, NULL AS session_id
+  FROM spans WHERE item_key IS NOT NULL AND time >= $since AND time < $until AND ($lane = '' OR lane = $lane) AND labels_match(labels, $labels)
+  UNION ALL
+  SELECT item_key, lane, time, step_id, trace_id, outcome, event, session_id
+  FROM logs WHERE item_key IS NOT NULL AND event IN ('` + EventItemClaimed + `', '` + EventItemReleased + `', '` + EventItemClosed + `')
+    AND time >= $since AND time < $until AND ($lane = '' OR lane = $lane) AND labels_match(labels, $labels)
+)
 SELECT item_key AS item, any_value(lane) AS lane, min(time) AS first_seen, max(time) AS last_seen,
        count(DISTINCT step_id) AS steps, count(DISTINCT trace_id) AS traces,
-       arg_max(outcome, time) FILTER (WHERE outcome IS NOT NULL) AS last_outcome
-FROM spans
-WHERE item_key IS NOT NULL AND time >= $since AND time < $until AND ($lane = '' OR lane = $lane) AND labels_match(labels, $labels)
+       count(*) FILTER (WHERE claim = '` + EventItemClaimed + `') AS claims, count(DISTINCT session_id) AS sessions,
+       arg_max(coalesce(outcome, CASE claim WHEN '` + EventItemClosed + `' THEN 'closed' WHEN '` + EventItemReleased + `' THEN 'released' WHEN '` + EventItemClaimed + `' THEN 'claimed' END), time)
+         FILTER (WHERE outcome IS NOT NULL OR claim IS NOT NULL) AS last_outcome
+FROM seen
 GROUP BY item_key
 ORDER BY last_seen DESC
 LIMIT 200`,
 	},
 	{
 		Name:    "item",
-		Help:    "what happened to one work item, by its key: its steps, runs and events in order",
+		Help:    "what happened to one work item, by its key: its steps, runs, claims and events in order",
 		Arg:     "<item key>",
 		Indexed: true,
 		Since:   7 * 24 * time.Hour,
 		Signals: []string{store.Traces, store.Logs},
 		SQL: `
 SELECT time, 'span' AS record, name, service, actor, outcome, round(duration_ms, 1) AS duration_ms,
-       step_id, trace_id, span_id
+       step_id, trace_id, span_id, session_id AS session, harness AS seat
 FROM spans
 WHERE item_key = $arg AND time >= $since AND time < $until AND labels_match(labels, $labels)
 UNION ALL
-SELECT time, 'event', event, service, actor, outcome, NULL, step_id, trace_id, span_id
+SELECT time, 'event', event, service, actor, outcome, NULL, step_id, trace_id, span_id, session_id, harness
 FROM logs
 WHERE item_key = $arg AND event IS NOT NULL AND time >= $since AND time < $until AND labels_match(labels, $labels)
 ORDER BY time, record DESC, name`,

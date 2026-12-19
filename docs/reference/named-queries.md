@@ -85,10 +85,12 @@ The work items seen lately, most recent first.
 |---|---|
 | `item` | The item key. |
 | `lane` | A lane id seen for it. |
-| `first_seen`, `last_seen` | The earliest and latest span time. |
+| `first_seen`, `last_seen` | The earliest and latest span time or claim event time. |
 | `steps` | How many distinct `ynf.step.id` values. |
 | `traces` | How many distinct traces. |
-| `last_outcome` | The outcome of the latest span that has one. |
+| `claims` | How many `ynh.item.claimed` events (see [item claims](#item-claims)). |
+| `sessions` | How many distinct sessions claimed it. |
+| `last_outcome` | The outcome of the latest span or claim event that has one: a span's outcome, else `closed`, `released` or `claimed` from the claim event. A bead claimed again after a release reads `claimed`. |
 
 ## item
 
@@ -107,8 +109,27 @@ the item appears.
 | `duration_ms` | The span's duration in milliseconds; empty for an event. |
 | `step_id` | The `ynf.step.id`. |
 | `trace_id`, `span_id` | The ids. |
+| `session` | The `ynh.session.id` of the run, which is the run's identity. |
+| `seat` | The seat (`ynh.harness.name`). |
 
 Events are log records with an event name (`event.name`, or the log record's own event name).
+
+### Item claims
+
+A seat's claim of a bead is an event, not an attribute of its run: one session can claim several
+beads, so an item is a span of time inside a run. ynr reads these log events, as it reads
+`ynf.item.key`, and the wheelhouse plugin's `claim.sh` emits them ([assistants #450](https://github.com/eyelock/assistants/issues/450)):
+
+| Event | When |
+|---|---|
+| `ynh.item.claimed` | A seat claims the bead. |
+| `ynh.item.released` | The seat lets go of it without closing it. |
+| `ynh.item.closed` | The seat closes it. |
+
+Each carries `ynh.item.key` (the bead id), `ynh.session.id` (the run), and `ynh.harness.name` (the
+seat); `user.name` is optional. After a claim and a close, `ynr query item <bead>` shows both events
+with the session and seat; a claim with no close shows the claim alone, and a bead claimed by two
+seats in two sessions shows each claim. `items` lists the bead with its claim and session counts.
 
 ## trace
 
@@ -238,7 +259,8 @@ a tool has its own name for the same thing, the first one present wins.
 | Column | Attribute |
 |---|---|
 | `service` | `service.name` |
-| `item_key` | `ynf.item.key` |
+| `item_key` | `ynf.item.key`, else `ynh.item.key` |
+| `session_id` | `ynh.session.id` |
 | `step_id` | `ynf.step.id` |
 | `run_id` | `ynf.run.id` |
 | `lane` | `ynf.lane` |
