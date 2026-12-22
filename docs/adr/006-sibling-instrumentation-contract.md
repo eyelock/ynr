@@ -233,3 +233,6 @@ tool.
   (`user_prompt`, `prompt_text`, `prompt`, `response`, `llm_request.context`, `full_command`,
   `bash_argv0`, `gen_ai.tool.definitions`), so they are on the list and stripped. The probe is not yet
   re-run at 2.1.347; it needs a human's approval, and the item stays open in ynr #162.
+- 2026-12-22: rule 10 holds OpenCode to an allow-list: the relay keeps the model call's span only and
+  drops its logs and metrics
+  ([ynr #214](https://github.com/eyelock/ynr/issues/214)).
