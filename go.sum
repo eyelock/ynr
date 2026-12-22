@@ -75,8 +75,8 @@ github.com/ebitengine/purego v0.11.3 h1:OB+JLpdm7ioymhyA+6s5kbb/uOuYycAgL8NNTFc5
 github.com/ebitengine/purego v0.11.3/go.mod h1:DCHPP08djqhNSoTfImcnHYQRZmd0qhakvrozqaEYhGQ=
 github.com/emicklei/go-restful/v3 v3.13.0 h1:C4Bl2xDndpU6nJ4bc1jXd+uTmYPVUwkD6bFY/oTyCes=
 github.com/emicklei/go-restful/v3 v3.13.0/go.mod h1:6n3XBCmQQb25CM2LCACGz8ukIrRry+4bhvbpWn3mrbc=
-github.com/eyelock/ynr/spoolexporter v0.4.0 h1:ByTaIZfIpeZ9K737aE+dxMfZdlj0GPAseofCv5tti/s=
-github.com/eyelock/ynr/spoolexporter v0.4.0/go.mod h1:A282hADswzhFvbINMcicEgsIzqojEElEND1EwDUVTO0=
+github.com/eyelock/ynr/spoolexporter v0.5.0 h1:5ir6/Gdan7w4DTOyNARST9dDp1zQXbIxeDviGxQubC4=
+github.com/eyelock/ynr/spoolexporter v0.5.0/go.mod h1:mDmTy4IDLTk78PBZrJI752m9+l5sMhweaWKFJKdRuVU=
 github.com/fatih/color v1.19.0 h1:Zp3PiM21/9Ld6FzSKyL5c/BULoe/ONr9KlbYVOfG8+w=
 github.com/fatih/color v1.19.0/go.mod h1:zNk67I0ZUT1bEGsSGyCZYZNrHuTkJJB+r6Q9VuMi0LE=
 github.com/felixge/httpsnoop v1.1.0 h1:3YtUj32ZZkqZtt3sZZsClsymw/QDuVfpNhoA31zeORc=
@@ -263,8 +263,6 @@ go.duckdb.org/libduckdb/windows-amd64 v0.20001.0 h1:Lh/jDl3JPP6xogVLSYHi2kc+abkE
 go.duckdb.org/libduckdb/windows-amd64 v0.20001.0/go.mod h1:2SrAepeNwMN8CZux9TKF1sKdKs2sy2ESpcauEE0Mzx0=
 go.opentelemetry.io/auto/sdk v1.2.2 h1:ErNn7NW2t1F9CFBLb9iyPMyLRbcEd07l5m/StCe9AEE=
 go.opentelemetry.io/auto/sdk v1.2.2/go.mod h1:Ca3X8ec6gdTYjAirla//dnp05ECtQPfN4Ut74OJLVsQ=
-go.opentelemetry.io/collector v0.162.0 h1:dJZqd0ma/BW7lgJkMGuBGeEg72WjLfCPv9YKS8Uye2s=
-go.opentelemetry.io/collector v0.162.0/go.mod h1:mgavHnQvFpRWacnJ0wo7JTJK8xz1ubGVx6NEEToc8GE=
 go.opentelemetry.io/collector/client v1.73.0 h1:Sw0WRjxSz+M0AN3yZDELN6AMNYTg3lj3COfncUqw3w4=
 go.opentelemetry.io/collector/client v1.73.0/go.mod h1:+ZOhbQZXovJIrrNGa3d4qOSZMJm02bAfUqtJkfbjAEI=
 go.opentelemetry.io/collector/component v1.73.0 h1:agYdiZHiuxgYUHXQuNdJ+IrkZgDwGy4JiX1ocbCzwvU=
@@ -331,8 +329,8 @@ go.opentelemetry.io/collector/exporter/exportertest v0.167.0 h1:K7xxkHC+QDbJUDi2
 go.opentelemetry.io/collector/exporter/exportertest v0.167.0/go.mod h1:6XIIwwJd23adLFh1qDloG1h5BjcHSzO7SpF5gpEO/qg=
 go.opentelemetry.io/collector/exporter/nopexporter v0.167.0 h1:T40eF7roWfnhdFBz2NwJs85XaX5uUjSMM3rjQ8AtPJk=
 go.opentelemetry.io/collector/exporter/nopexporter v0.167.0/go.mod h1:dqRWRAd0wi/UNxXgWrqhIXmRyP/1qnN97Ho8n0zg+ig=
-go.opentelemetry.io/collector/exporter/otlphttpexporter v0.162.0 h1:fMNW9zfcRFpytImNJ3KMoZDq27DBmN3AgRnVewa4mRE=
-go.opentelemetry.io/collector/exporter/otlphttpexporter v0.162.0/go.mod h1:3KrruUpIUQJhyPm3gpHTUo/4v7zVAECyNPboVF46xgs=
+go.opentelemetry.io/collector/exporter/otlphttpexporter v0.167.0 h1:mzMMDZxEl81ZtkiDZ7cxn4lMCoVJsJN31wbdiAp010M=
+go.opentelemetry.io/collector/exporter/otlphttpexporter v0.167.0/go.mod h1:o3pf3tnU3ionpVj/vGysBtKRLO1VCilhAUbKkw3z938=
 go.opentelemetry.io/collector/exporter/xexporter v0.167.0 h1:0AxbPxdOCHmKMbJ3/i4KW2hJ/MYhpZnEbOQ+oKED/A0=
 go.opentelemetry.io/collector/exporter/xexporter v0.167.0/go.mod h1:ZXTZ9NvJUK2SShVQO0lsAHiyqFBRIKK/bUsRYhOt4Xk=
 go.opentelemetry.io/collector/extension v1.73.0 h1:jnCSh64qwTha/W//zYrcLWRZ6lCzJuBGtE3nzj5TK4I=
@@ -359,6 +357,8 @@ go.opentelemetry.io/collector/internal/componentalias v0.167.0 h1:aeRL+sXs4TMoFz
 go.opentelemetry.io/collector/internal/componentalias v0.167.0/go.mod h1:mnE0EjVbcwVLma5jvn8se3uuROtw1qh+iRScPWuLdwM=
 go.opentelemetry.io/collector/internal/fanoutconsumer v0.167.0 h1:suxH6wNIVJAP04EWgcl9PxPqkDGFzNju7BgWxN5DLig=
 go.opentelemetry.io/collector/internal/fanoutconsumer v0.167.0/go.mod h1:MzJ5j0T2BRl8PdoG53Yxp/2HnPrQOF4TIoK+E6jq9GY=
+go.opentelemetry.io/collector/internal/statusutil v0.167.0 h1:d+Ui7K/rXgSJNwH3o310vZlsMHMiV0qZ++gMCzEt4pc=
+go.opentelemetry.io/collector/internal/statusutil v0.167.0/go.mod h1:XYE1fCaJAMWb3/bp5/JFYHGyPQwmzCE4YPKMOb2zheA=
 go.opentelemetry.io/collector/internal/telemetry v0.167.0 h1:qdzhCTath8T1UJf/LZ9b4Gl0zWBjRLG/50bjAaKMotk=
 go.opentelemetry.io/collector/internal/telemetry v0.167.0/go.mod h1:vjmL/u69ba6+zPYOY18elFJGEwFDNva+6FiFHRn6lx0=
 go.opentelemetry.io/collector/internal/testutil v0.167.0 h1:64YIo3L4DoSIWWlQ29z0GZlfeyMGUImSRHyVZ4solrc=

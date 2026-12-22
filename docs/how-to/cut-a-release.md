@@ -74,7 +74,15 @@ The Go and npm spool exporters are released separately, by tags of the form `spo
 a `v*` tag releases ynr and a `spoolexporter/*` tag does not. Pushing the tag versions the Go
 module, and the `publish-spoolexporter` workflow publishes `@eyelock/otel-spool-exporter` to GitHub
 Packages at the same version. After releasing one, raise the `spoolexporter` requirement in ynr's
-`go.mod`, because `go install github.com/eyelock/ynr/cmd/ynr@<version>` builds against that.
+`go.mod`, because `go install github.com/eyelock/ynr/cmd/ynr@<version>` builds against that. Do it
+by hand, in a pull request into `develop`: Dependabot ignores this requirement, since `go.work` makes
+the module part of the workspace and `go get` then refuses to change its version.
+
+```bash
+go mod edit -require=github.com/eyelock/ynr/spoolexporter@vX.Y.Z
+GOWORK=off go mod tidy
+make check
+```
 
 ## A hotfix
 
