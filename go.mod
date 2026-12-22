@@ -12,7 +12,7 @@ require (
 	github.com/aws/smithy-go v1.31.0
 	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/duckdb/duckdb-go/v2 v2.20001.0
-	github.com/eyelock/ynr/spoolexporter v0.4.0
+	github.com/eyelock/ynr/spoolexporter v0.5.0
 	go.opentelemetry.io/collector/component v1.73.0
 	go.opentelemetry.io/collector/component/componenttest v0.167.0
 	go.opentelemetry.io/collector/confmap v1.73.0
@@ -23,7 +23,7 @@ require (
 	go.opentelemetry.io/collector/exporter v1.73.0
 	go.opentelemetry.io/collector/exporter/debugexporter v0.167.0
 	go.opentelemetry.io/collector/exporter/nopexporter v0.167.0
-	go.opentelemetry.io/collector/exporter/otlphttpexporter v0.162.0
+	go.opentelemetry.io/collector/exporter/otlphttpexporter v0.167.0
 	go.opentelemetry.io/collector/otelcol v0.167.0
 	go.opentelemetry.io/collector/pdata v1.73.0
 	go.opentelemetry.io/collector/receiver v1.73.0
@@ -143,7 +143,6 @@ require (
 	go.duckdb.org/libduckdb/linux-arm64 v0.20001.0 // indirect
 	go.duckdb.org/libduckdb/windows-amd64 v0.20001.0 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
-	go.opentelemetry.io/collector v0.162.0 // indirect
 	go.opentelemetry.io/collector/client v1.73.0 // indirect
 	go.opentelemetry.io/collector/component/componentstatus v0.167.0 // indirect
 	go.opentelemetry.io/collector/config/configauth v1.73.0 // indirect
@@ -176,6 +175,7 @@ require (
 	go.opentelemetry.io/collector/featuregate v1.73.0 // indirect
 	go.opentelemetry.io/collector/internal/componentalias v0.167.0 // indirect
 	go.opentelemetry.io/collector/internal/fanoutconsumer v0.167.0 // indirect
+	go.opentelemetry.io/collector/internal/statusutil v0.167.0 // indirect
 	go.opentelemetry.io/collector/internal/telemetry v0.167.0 // indirect
 	go.opentelemetry.io/collector/pdata/pprofile v0.167.0 // indirect
 	go.opentelemetry.io/collector/pdata/testdata v0.167.0 // indirect
