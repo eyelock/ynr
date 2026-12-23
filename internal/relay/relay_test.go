@@ -934,6 +934,47 @@ func TestRelay_CountsUnknownClaudeCodeNames(t *testing.T) {
 	}
 }
 
+// TestRelay_HoldsClaudeCodeToTheVerifiedNames: on a Claude Code record, a name that is not
+// verified, a raw error string and a structured value are dropped, while a verified name and the
+// error's kind are kept; another vendor's records keep both.
+func TestRelay_HoldsClaudeCodeToTheVerifiedNames(t *testing.T) {
+	dir := t.TempDir()
+	r, stop := start(t, Config{Dir: dir})
+	attrs := func(tag string) map[string]string {
+		return map[string]string{
+			"tool_name":        "kept-name-" + tag,
+			"error_type":       "kept-kind-" + tag,
+			"error":            "raw-error-" + tag,
+			"new_vendor_field": "new-value-" + tag,
+		}
+	}
+	for scope, tag := range map[string]string{"com.anthropic.claude_code.events": "claude", "codex": "codex"} {
+		if resp := post(t, r.Endpoint()+"/v1/logs", "application/x-protobuf", claudeLogs(t, scope, attrs(tag)), false); resp.StatusCode != 200 {
+			t.Fatalf("logs: %d", resp.StatusCode)
+		}
+	}
+	stop()
+	got := strings.Join(spoolLines(t, dir), "\n")
+	for _, want := range []string{"kept-name-claude", "kept-kind-claude", "raw-error-codex", "new-value-codex"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%s did not reach the spool", want)
+		}
+	}
+	for _, gone := range []string{"raw-error-claude", "new-value-claude"} {
+		if strings.Contains(got, gone) {
+			t.Errorf("%s reached the spool", gone)
+		}
+	}
+
+	s := newScrubber("")
+	m := pcommon.NewMap()
+	m.PutStr("tool_name", "Bash")
+	m.PutEmptyMap("agent.name").PutStr("unread", "x")
+	if n := s.verified(m); n != 1 || m.Len() != 1 {
+		t.Errorf("a structured value: dropped %d, left %v", n, m.AsRaw())
+	}
+}
+
 // TestRelay_UnknownNamesAreBounded: a name that is not made of name characters, and any beyond the
 // limit, are counted under one placeholder instead of being kept.
 func TestRelay_UnknownNamesAreBounded(t *testing.T) {

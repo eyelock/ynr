@@ -96,16 +96,16 @@ a terminal, is the choice of whoever starts it. Elsewhere, configuration starts 
 capabilities version, the spool root, whether a `ynr serve` holds the spool, read from the
 lock file `ynr serve` keeps in the spool root, and whether a standing `ynr relay` writes into it,
 read from the lock file the relay keeps there. `relay` is `null` when none does, otherwise the
-relay's `pid`, `since` and `endpoint`; a Wheelhouse's doctor reads it:
+relay's `pid`, `since`, `endpoint` and `capabilities`; a Wheelhouse's doctor reads it:
 
 ```json
 {
   "version": "0.1.0",
   "build": "full",
-  "capabilities": "0.1.0",
+  "capabilities": "0.2.0",
   "spool": "/home/me/.local/state/ynr/spool",
   "serving": { "pid": 4182, "since": "2026-10-05T09:14:02Z" },
-  "relay": { "pid": 5107, "since": "2026-11-07T08:00:00Z", "endpoint": "http://127.0.0.1:4318" }
+  "relay": { "pid": 5107, "since": "2026-11-07T08:00:00Z", "endpoint": "http://127.0.0.1:4318", "capabilities": "0.2.0" }
 }
 ```
 

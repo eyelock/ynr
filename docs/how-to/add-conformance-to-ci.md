@@ -113,8 +113,9 @@ Rule 10 has a second check beside the canary strings. Every run of `ynr conforma
 relay in its own build, sends it a fixture of vendor records (a span, a metric and a log record)
 carrying `cwd`, `host.name`, `user.email`, `tool_input`, `tool_parameters` and the four account ids
 (`user.id`, `user.account_uuid`, `user.account_id`, `organization.id`), and reads the spool the relay
-wrote. It fails if any of those keys is still there, or if an account id's raw value is, and also
-if the fixture never reached the spool. It needs no scenario and no setting, and it runs once per
+wrote. The fixture also has Claude Code records, carrying an attribute name that is not verified and
+a raw error string. It fails if any of those keys is still there, if an account id's raw value is, or
+if the unverified attribute or the error string is, and also if the fixture never reached the spool. It needs no scenario and no setting, and it runs once per
 scenario in the report. It checks the relay that ships in the `ynr` you pinned, so bumping the pin brings the check, and
 the relay it checks, together.
 

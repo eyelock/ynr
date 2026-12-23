@@ -31,6 +31,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/ptrace/ptraceotlp"
 	"golang.org/x/time/rate"
 
+	"github.com/eyelock/ynr"
 	"github.com/eyelock/ynr/internal/spool"
 	"github.com/eyelock/ynr/spoolexporter"
 )
@@ -213,6 +214,7 @@ func New(cfg Config) (*Relay, error) {
 	if Standing(cfg.Listen) {
 		lock, err = spool.AcquireRelay(cfg.Dir, spool.RelayInfo{
 			PID: os.Getpid(), Since: time.Now().UTC().Truncate(time.Second), Endpoint: "http://" + ln.Addr().String(),
+			Capabilities: ynr.Capabilities,
 		})
 		if err != nil {
 			_ = ln.Close()
