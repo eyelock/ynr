@@ -173,6 +173,26 @@ it at once, without a flush or that line, unless it was started under `nohup`.
 It accepts OTLP/HTTP, protobuf or JSON, optionally gzipped, on `/v1/traces`, `/v1/metrics` and
 `/v1/logs`.
 
+**OpenCode** has its own paths, `/opencode/v1/traces`, `/opencode/v1/logs` and
+`/opencode/v1/metrics` (its `OTEL_EXPORTER_OTLP_ENDPOINT` is the relay's endpoint with `/opencode`
+on the end), and is held to an allow-list, not the strip list below, because nearly all it sends
+holds paths under the home folder and one log record holds the command line, prompt included. The
+same list applies on the ordinary `/v1` paths to records whose `service.name` is `opencode`. Only
+the model call, the span `SessionStep.attempt`, is kept, one for each attempt: a call that is retried
+also leaves the failed attempt's span, with no usage. On it are kept:
+
+- the trace and span ids, kind, start and end, and status code;
+- the attributes `session.id`, `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.agent.name`,
+  `gen_ai.response.finish_reasons`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`,
+  `gen_ai.usage.cache_read.input_tokens`, `gen_ai.usage.cache_creation.input_tokens`,
+  `opencode.usage.cost_usd` and `opencode.llm.first_output_ms`;
+- on the resource, `service.name`, `service.version` and every `ynh.*` attribute.
+
+The parent span id is cleared, since the parent is not kept, and events, links, trace state, status
+message and scope go. The strip rules below then apply to what is left. OpenCode's logs and metrics
+are answered `200` and dropped. The relay counts what it kept out and prints the count when it stops.
+Verified on OpenCode 2.5.1.
+
 With a fixed `--listen` port it is a standing relay, such as a Wheelhouse's (ADR-004): it records
 its pid, start time and endpoint in `.ynr-relay.lock` in its folder, which `ynr info` and `ynr
 doctor` read for the spool's `local/` folder, and it refuses to start while another standing relay
