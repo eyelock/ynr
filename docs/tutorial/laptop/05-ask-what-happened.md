@@ -15,15 +15,17 @@ Expected:
 ```text
 Named queries (ynr query <name> [argument] [--store <url>] [--since 7d] [--until <time>] [--lane <id>] [--label key:value]...
   [--format text|json] [--socket <path>] [--spool <root>] [--erase <file>]):
-  accounts          Claude Code's tokens, cost and active time by day for each hashed account (default --since 7d)
-  cost              what runs cost and the tokens they used, by seat and model: vendor spans summed into their run by ynh.session.id (--label wheelhouse:<name> or seat:<command> to pick) (default --since 7d)
-  item <item key>   what happened to one work item, by its key: its steps, runs, claims and events in order (default --since 7d)
-  items             the work items seen lately, most recent first, with their last outcome and how many times a seat claimed them (default --since 7d)
-  recent            the latest runs, newest first, with their trace ids; a running session is (open), a quiet one (stale) (--lane or --label to pick) (default --since 1d)
-  runs              runs by outcome for each lane, running sessions as (open) and quiet ones as (stale) (--lane or --label to pick) (default --since 1d)
-  seats             Claude Code's tokens, cost and active time by day for each seat (named by ynh's launch records, joined by ynh.session.id) (default --since 7d)
-  subagents         Claude Code's requests, tokens, cost and request time by day for each seat's subagents (default --since 7d)
-  trace <trace id>  one trace's spans as a tree, by trace id (default --since 7d)
+  accounts              Claude Code's tokens, cost and active time by day for each hashed account (default --since 7d)
+  cost                  what runs cost and the tokens they used, by seat and model: vendor spans summed into their run by ynh.session.id (--label wheelhouse:<name> or seat:<command> to pick) (default --since 7d)
+  item <item key>       what happened to one work item, by its key: its steps, runs, claims and events in order (default --since 7d)
+  items                 the work items seen lately, most recent first, with their last outcome and how many times a seat claimed them (default --since 7d)
+  recent                the latest runs, newest first, with their trace ids; a running session is (open), a quiet one (stale) (--lane or --label to pick) (default --since 1d)
+  runs                  runs by outcome for each lane, running sessions as (open) and quiet ones as (stale) (--lane or --label to pick) (default --since 1d)
+  seats                 Claude Code's tokens, cost and active time by day for each seat (named by ynh's launch records, joined by ynh.session.id) (default --since 7d)
+  session <session id>  what one session recorded, by its ynh.session.id: its spans, its events and the start of each session it launched, in order (default --since 7d)
+  sessions              the ynh run sessions that ran in the window, newest first: seat, parent, start, end, outcome, cost and where the time went (--lane or --label to pick) (default --since 1d)
+  subagents             Claude Code's requests, tokens, cost and request time by day for each seat's subagents (default --since 7d)
+  trace <trace id>      one trace's spans as a tree, by trace id (default --since 7d)
 ```
 
 ## Runs by outcome

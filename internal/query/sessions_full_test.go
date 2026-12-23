@@ -3,7 +3,9 @@
 package query
 
 import (
+	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -223,5 +225,31 @@ func TestSessionShowsAnEventShippedTwiceOnce(t *testing.T) {
 		eventLine(t, "tool_result", at.Add(time.Second), res, map[string]any{"n": "2"}))
 	if got := run(t, r, "session", Params{Arg: deskID}); len(got.Rows) != 3 {
 		t.Fatalf("session = %v, want one start and two results", rows(got))
+	}
+}
+
+// A hot tier that does not hold as far back as a session query reads leaves it to the store, so a
+// session that started before the hot tier's window keeps its start and seat.
+func TestSessionsReadPastAShortHotTier(t *testing.T) {
+	r := openStore(t)
+	start, at := now.Add(-2*24*time.Hour), now.Add(-time.Minute)
+	ship(t, r, store.Logs, start, "local.a", started(t, deskID, "desk", start, nil))
+	ship(t, r, store.Logs, at, "local.a", eventLine(t, "tool_result", at, map[string]any{"ynh.session.id": deskID}, nil))
+	h, err := OpenHot(context.Background(), filepath.Join(t.TempDir(), "hot.duckdb"), r, 24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = h.Close() }()
+	h.now = func() time.Time { return now }
+	if err := h.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	q, _ := Lookup("sessions")
+	res, err := h.Run(context.Background(), q, Params{Since: now.Add(-time.Hour), Until: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := bySession(res)[deskID]; got["seat"] != "desk" || got["started"] == nil {
+		t.Fatalf("sessions = %v", rows(res))
 	}
 }

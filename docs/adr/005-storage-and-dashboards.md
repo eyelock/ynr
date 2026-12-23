@@ -117,6 +117,12 @@ with what was recorded since `ynr serve` last shipped:
 A running `ynr serve` answers from its hot tier, which holds what it has shipped: a new line
 reaches it within the ship age (15 seconds by default).
 
+**Sessions are queries too** (2026-12-23, ynr #224). `sessions` is one row for each `ynh run`
+launch and `session <id>` is its timeline, both over records, with no row limit. A session that has
+not ended is called stale only when the vendor's telemetry was recording and went quiet; with none,
+silence says nothing about it. Both read back before their window for a session's start, so the hot
+tier answers only when it holds that too.
+
 **The JSON answer is a contract, with a version.** A column or field may be added without raising
 it; removing or renaming one raises it.
 
@@ -235,3 +241,4 @@ if versioning is on; a central role that reads everything and writes only `compa
 - 2026-10-05: drafted.
 - 2026-12-23: a query with no server reads the unshipped spool beside the store, and the JSON
   answer carries a version (ynr #223).
+- 2026-12-23: the `sessions` and `session` queries (ynr #224).
