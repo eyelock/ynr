@@ -15,6 +15,10 @@ import (
 	"time"
 )
 
+// DocVersion is the version of a query's JSON answer. A new field or column does not change it; a
+// field or column renamed, removed or given another meaning does.
+const DocVersion = 1
+
 // Runner runs named queries: the hot tier in a running ynr serve.
 type Runner interface {
 	Run(ctx context.Context, q *Query, p Params) (*Result, error)
@@ -23,6 +27,7 @@ type Runner interface {
 // Doc is a query's answer as JSON, the same from ynr query and the server's endpoint (FR-13).
 // Rows are objects in the order of Columns.
 type Doc struct {
+	Version int              `json:"version"`
 	Query   string           `json:"query"`
 	Arg     string           `json:"arg,omitempty"`
 	Lane    string           `json:"lane,omitempty"`
@@ -31,6 +36,8 @@ type Doc struct {
 	Until   time.Time        `json:"until"`
 	Columns []string         `json:"columns"`
 	Rows    []map[string]any `json:"rows"`
+	// Unshipped is how many spool lines the answer read beside the store (see Result).
+	Unshipped int64 `json:"unshipped_lines,omitempty"`
 }
 
 // Raw are a query's inputs as a person or a URL gives them.
@@ -81,6 +88,7 @@ func ParseWhen(s string, now time.Time) (time.Time, error) {
 // EncodeJSON writes a query's answer, each row an object in column order.
 func EncodeJSON(w io.Writer, q *Query, p Params, res *Result) error {
 	head, err := json.Marshal(struct {
+		Version int       `json:"version"`
 		Query   string    `json:"query"`
 		Arg     string    `json:"arg,omitempty"`
 		Lane    string    `json:"lane,omitempty"`
@@ -88,7 +96,9 @@ func EncodeJSON(w io.Writer, q *Query, p Params, res *Result) error {
 		Since   time.Time `json:"since"`
 		Until   time.Time `json:"until"`
 		Columns []string  `json:"columns"`
-	}{q.Name, p.Arg, p.Lane, p.Labels, p.Since, p.Until, res.Columns})
+
+		Unshipped int64 `json:"unshipped_lines,omitempty"`
+	}{DocVersion, q.Name, p.Arg, p.Lane, p.Labels, p.Since, p.Until, res.Columns, res.Unshipped})
 	if err != nil {
 		return err
 	}
@@ -128,7 +138,7 @@ func DecodeJSON(r io.Reader) (*Doc, *Result, error) {
 	if err := dec.Decode(&doc); err != nil {
 		return nil, nil, err
 	}
-	res := &Result{Columns: doc.Columns}
+	res := &Result{Columns: doc.Columns, Unshipped: doc.Unshipped}
 	for _, row := range doc.Rows {
 		vals := make([]any, len(doc.Columns))
 		for i, c := range doc.Columns {

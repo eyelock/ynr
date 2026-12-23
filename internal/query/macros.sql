@@ -22,6 +22,11 @@ CREATE MACRO pick(res, att, key) AS coalesce(attr(res, key), attr(att, key));
 -- relay stamps them too, so the resource of its ynh.session records names the session that launched it.
 CREATE MACRO session_of(res, att) AS coalesce(attr(att, 'ynh.session.id'), attr(res, 'ynh.session.id'));
 
+-- The session that launched a record's session: what ynh says, else the other id on the resource,
+-- which a nested launch inherits (see session_of).
+CREATE MACRO parent_session(res, att) AS
+  coalesce(attr(att, 'ynh.session.parent_id'), nullif(attr(res, 'ynh.session.id'), attr(att, 'ynh.session.id')));
+
 -- OTLP JSON writes 64-bit integers as strings and enums as numbers, and readers accept either.
 CREATE MACRO otel_text(j) AS trim(j::VARCHAR, '"');
 CREATE MACRO otel_num(j) AS TRY_CAST(otel_text(j) AS DOUBLE);

@@ -105,10 +105,17 @@ func promotedSQL() string {
 // Run runs a named query over the store's batches received in the hours its window can touch,
 // reading them directly: what ynr query does when no ynr serve is answering.
 func Run(ctx context.Context, r store.Reader, q *Query, p Params) (*Result, error) {
+	return RunWith(ctx, r, nil, q, p)
+}
+
+// RunWith is Run with more batch files, by signal, read beside the store's: the spool's unshipped
+// records when no ynr serve is there to ship them. A long window answered from the rollups does
+// not read them.
+func RunWith(ctx context.Context, r store.Reader, extra map[string][]string, q *Query, p Params) (*Result, error) {
 	if err := q.Check(p); err != nil {
 		return nil, err
 	}
-	if q.RollupSQL != "" && p.Until.Sub(p.Since) > LongRange {
+	if q.UsesRollups(p) {
 		return runRollups(ctx, r, q, p)
 	}
 	read := ReadHours
@@ -117,9 +124,12 @@ func Run(ctx context.Context, r store.Reader, q *Query, p Params) (*Result, erro
 			return itemFiles(ctx, r, p.Arg, hours)
 		}
 	}
-	files, err := read(ctx, r, q.Signals, Hours(p.Since, p.Until))
+	files, err := read(ctx, r, q.Signals, Hours(p.Since.Add(-q.Lookback), p.Until))
 	if err != nil {
 		return nil, err
+	}
+	for signal, paths := range extra {
+		files.Batches[signal] = append(files.Batches[signal], paths...)
 	}
 	db, err := sql.Open("duckdb", "")
 	if err != nil {

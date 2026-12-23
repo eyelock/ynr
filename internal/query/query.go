@@ -29,6 +29,12 @@ type Query struct {
 	Signals []string
 	// Indexed queries read only the hours the item index names for the item in Arg.
 	Indexed bool
+	// Mentions, where set, is text that every record the query uses carries, given its argument. A
+	// spool line without it cannot change the answer, so a direct read of the spool skips it unparsed.
+	Mentions func(arg string) string
+	// Lookback is how much further back than its window the query reads: a session still running in
+	// the window recorded its start before it.
+	Lookback time.Duration
 	// RollupSQL, where set, answers windows longer than LongRange from the rollups, over the
 	// views run_rollups and metric_rollups, in whole days. Days with no rollup yet are in the
 	// views too, computed from their records.
@@ -58,11 +64,19 @@ type Result struct {
 	// holds days with no rollup yet (the open day, a closed day not rolled up), read from their
 	// records and counted whole, as a rollup counts them.
 	FromRollups, FromRecords bool
+	// Unshipped is how many spool lines were read beside the store, because no ynr serve was
+	// answering to ship them.
+	Unshipped int64
 }
 
 // LongRange is the longest window a query with rollups answers from records; longer windows
 // read the rollups (ADR-005).
 const LongRange = 7 * 24 * time.Hour
+
+// UsesRollups reports whether the query answers this window from the rollups, not from records.
+func (q *Query) UsesRollups(p Params) bool {
+	return q.RollupSQL != "" && p.Until.Sub(p.Since) > LongRange
+}
 
 // Hours are the hours whose batches can hold records from since to until: a record is never
 // received before it happens, and an hour either side covers clock skew between machines.
@@ -109,7 +123,7 @@ func (q *Query) Check(p Params) error {
 		return fmt.Errorf("%s takes no argument", q.Name)
 	case !p.Since.Before(p.Until):
 		return errors.New("--since must be before --until")
-	case len(p.Labels) > 0 && q.RollupSQL != "" && p.Until.Sub(p.Since) > LongRange:
+	case len(p.Labels) > 0 && q.UsesRollups(p):
 		return fmt.Errorf("--label cannot filter %s over more than %s: the rollups it reads keep no labels; narrow the window", q.Name, LongRange)
 	}
 	for _, l := range p.Labels {
@@ -262,6 +276,8 @@ WHERE $lane = '' OR lane = $lane
 GROUP BY ALL
 ORDER BY cost_usd DESC NULLS LAST, model`,
 	},
+	sessionsQuery,
+	sessionQuery,
 	claudeSeats,
 	claudeSubagents,
 	claudeAccounts,

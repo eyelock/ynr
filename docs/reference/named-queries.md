@@ -19,18 +19,30 @@ A **step** is identified by `ynf.step.id`, an **item** by `ynf.item.key`, and a 
 | [`item`](#item) | `<item key>` | 7 days | traces and logs | none |
 | [`trace`](#trace) | `<trace id>` | 7 days | traces | tree depth 64 |
 | [`cost`](#cost) | none | 7 days | traces | none |
+| [`sessions`](#sessions) | none | 1 day | traces, logs | 5000 rows |
+| [`session`](#session) | `<session id>` | 7 days | traces, logs | 10000 rows |
 | [`seats`](#seats) | none | 7 days | metrics, with logs and traces to name the seat | none |
 | [`subagents`](#subagents) | none | 7 days | logs, with traces to name the seat | none |
 | [`accounts`](#accounts) | none | 7 days | metrics, with logs and traces | none |
 
 `--since` is a duration back from now (`24h`, `7d`) or an RFC 3339 time; `--until` is a time and
 defaults to now. `--since` must be before `--until`. A query that takes an argument needs it, and a
-query that does not take one refuses it. `--lane` narrows `runs`, `recent`, `items`, `cost`, `seats`, `subagents` and `accounts` to one
-lane id; `item` and `trace` ignore it. `--label key:value`, repeatable, keeps only runs whose
+query that does not take one refuses it. `--lane` narrows `runs`, `recent`, `items`, `cost`, `sessions`, `seats`, `subagents` and `accounts` to one
+lane id; `item`, `trace` and `session` ignore it. `--label key:value`, repeatable, keeps only runs whose
 [labels](#promoted-columns) include every one given (so two labels combine with AND): it narrows `runs`,
-`recent`, `items`, `item`, `cost`, `seats`, `subagents` and `accounts`, and `trace` ignores it. It travels to `ynr serve` and `ynr central`
+`recent`, `items`, `item`, `cost`, `sessions`, `session`, `seats`, `subagents` and `accounts`, and `trace` ignores it. It travels to `ynr serve` and `ynr central`
 like `--lane`. `runs` and `cost` over more than 7 days read rollups, which keep no labels, so a label
 with such a window is refused; narrow the window.
+
+With `--format json` the answer has a `version`, now 1. New fields and columns can appear without a
+new version; one that is renamed, removed or given another meaning changes it.
+
+When nothing is serving, the store does not hold what was written since it was last shipped to, so
+`ynr query` reads that from the spool as well, and commits and deletes nothing there: the next
+`ynr serve` ships it as usual. The JSON's `unshipped_lines` says how many spool lines were read. Those records have
+no `collector_id` and no `received_at`, as no collector has received them. A window over 7 days of a
+query with rollups (`runs`, `cost`) is answered without them. A log record or metric point that was shipped just as a
+`ynr serve` stopped can be counted from both places ([#218](https://github.com/eyelock/ynr/issues/218)).
 
 ## runs
 
@@ -169,6 +181,46 @@ run is not counted twice; a run with no vendor span counts what its `ynh.run` sp
 | `cache_creation_tokens` | The summed `gen_ai.usage.cache_write.input_tokens` (or `cache_creation_tokens`). Empty on the rollups. |
 
 Ordered by cost, highest first.
+
+## sessions
+
+The `ynh run` sessions that ran in the window, one row each, newest first. A session is in the window
+if it recorded anything there, so one that started earlier and is still running is listed. Its start
+is looked for up to a day before the window; past that it has no `started`, and may have no seat.
+
+| Column | Meaning |
+|---|---|
+| `session` | The `ynh.session.id`. |
+| `seat` | The harness name, or `(unknown)`. |
+| `parent`, `parent_seat` | The session that launched it and that one's seat, if it was launched from inside another. |
+| `vendor`, `focus`, `item`, `lane` | What it was launched with, where recorded. |
+| `started`, `ended` | When it started, and when it ended if it has. |
+| `last_seen` | Its latest record. |
+| `outcome` | Its `ynh.session.outcome`, or `(open)` for one that has not ended, or `(stale)` if it has also recorded nothing at all for 30 minutes. [runs](#runs) looks only at its spans, so it can call a session stale sooner. |
+| `exit_code` | The tool's exit code, if it ended with one. |
+| `duration_s` | From start to end, in seconds. Empty until it ends. |
+| `requests`, `input_tokens`, `output_tokens`, `cost_usd` | What the vendor's spans report, or its `ynh.run` span if it has none, as in [cost](#cost). Empty when nothing reported any. |
+| `model_s`, `tool_s`, `waiting_s` | Seconds in model requests, in tools and waiting for a person to allow a tool, summed over Claude Code's spans. They can overlap, so they can add up to more than the session. |
+| `trace_id` | The trace, for [`trace`](#trace). |
+| `labels` | Its run labels, as `key:value` joined by commas. |
+
+## session
+
+What one session recorded, in order: its spans, its events, and the start of each session it
+launched. The argument is its `ynh.session.id`, with or without dashes, in any case.
+
+| Column | Meaning |
+|---|---|
+| `time` | The span's start or the event's time. |
+| `record` | `span` or `event`. |
+| `name`, `service` | What it is and what wrote it. |
+| `session`, `seat` | The session and seat it belongs to: another's for a session this one launched. |
+| `detail` | The tool, skill or model it names, if any. |
+| `outcome`, `status`, `duration_ms` | How it went. |
+| `item` | The item it names, if any. |
+| `trace_id`, `span_id` | The ids. |
+
+Neither query shows a prompt, a response or a tool's input or output.
 
 ## Claude Code's own records
 

@@ -296,8 +296,8 @@ before or after the flags.
 | `--since` | the query's own window | The start of the window: a duration back from now (`24h`, `7d`) or an RFC 3339 time. |
 | `--until` | now | The end of the window, the same way. |
 | `--lane` | all | Only this lane's records, where the query takes one. |
-| `--label` | none | Only runs carrying this [run label](../adr/006-sibling-instrumentation-contract.md), written `key:value` (`wheelhouse:ynw`). Repeat it to require several: every one must match. A label that breaks rule 10's grammar is refused (exit 2). Refused too for `runs` and `cost` over a window longer than 7 days, which read rollups that keep no labels. Applies to `runs`, `recent`, `items`, `item`, `cost`, `seats`, `subagents` and `accounts`; `trace` ignores it. |
-| `--format` | `text` | `text` or `json`: `query`, `since`, `until`, `columns` and `rows`. |
+| `--label` | none | Only runs carrying this [run label](../adr/006-sibling-instrumentation-contract.md), written `key:value` (`wheelhouse:ynw`). Repeat it to require several: every one must match. A label that breaks rule 10's grammar is refused (exit 2). Refused too for `runs` and `cost` over a window longer than 7 days, which read rollups that keep no labels. Applies to `runs`, `recent`, `items`, `item`, `cost`, `sessions`, `session`, `seats`, `subagents` and `accounts`; `trace` ignores it. |
+| `--format` | `text` | `text` or `json`: `version`, `query`, `since`, `until`, `columns` and `rows`, and `unshipped_lines` when any line came from the spool. |
 | `--spool` | the spool root | The spool root of the `ynr serve` to ask. `YNR_SPOOL_ROOT`. |
 | `--socket` | none | The Unix socket of the `ynr central` to ask. Without it, `ynr query` asks the `ynr central` whose state folder is `YNR_CENTRAL_STATE` (default `$XDG_STATE_HOME/ynr/central`), at the same default socket central derives, however long that folder's path. `YNR_CENTRAL_SOCKET`. |
 | `--store` | the laptop folder store | Read this store directly, instead of asking a server. `YNR_STORE`. |
@@ -305,7 +305,8 @@ before or after the flags.
 
 Where the answer comes from, in order: if `--store` is given, the store is read directly; otherwise
 the server at `--socket` is asked, or else the `ynr serve` on `--spool` and then the `ynr central` on the default state folder; and if none answers,
-the store is read directly. A given `--socket` that nothing answers is an error (exit 20), not a
+the store is read directly, with what the spool at `--spool` holds and no `ynr serve` has shipped. Reading the spool this
+way changes nothing in it. A spool that cannot be read is a warning, and the store answers alone. A given `--socket` that nothing answers is an error (exit 20), not a
 fallback. The slim build can only ask a running full `ynr serve`.
 
 Exit 2 for an unknown query, a missing argument, an argument to a query that takes none, or a bad

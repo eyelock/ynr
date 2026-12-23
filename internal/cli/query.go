@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/eyelock/ynr/internal/query"
 	"github.com/eyelock/ynr/internal/store"
+	"github.com/eyelock/ynr/internal/unshipped"
 )
 
 // now is the clock ynr query measures windows from, replaced in tests.
@@ -110,7 +112,20 @@ func queryCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		_, _ = fmt.Fprintf(stderr, "ynr: %v\n", err)
 		return ExitConfig
 	}
-	res, err := query.Run(ctx, r, q, p)
+	// Nothing is shipping, so what tools wrote since is only in the spool. --store names a store
+	// to read by itself, so it reads that alone, and the rollups hold only what was shipped.
+	spooled, lines, done := map[string][]string(nil), int64(0), func() {}
+	if !direct && *root != "" && !q.UsesRollups(p) {
+		if spooled, lines, done, err = readSpool(ctx, *root, q, p); err != nil {
+			if ctx.Err() != nil {
+				_, _ = fmt.Fprintf(stderr, "ynr: %v\n", err)
+				return ExitAdapter
+			}
+			_, _ = fmt.Fprintf(stderr, "ynr: warning: answering without what is still in the spool: %v\n", err)
+		}
+	}
+	res, err := query.RunWith(ctx, r, spooled, q, p)
+	done() // before the answer is written: a closed pipe ends the process there and then
 	if errors.Is(err, query.ErrSlim) {
 		_, _ = fmt.Fprintf(stderr, "ynr: %v; this is the slim build, and no full ynr serve is answering\n", err)
 		return ExitConfig
@@ -119,7 +134,29 @@ func queryCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		_, _ = fmt.Fprintf(stderr, "ynr: %v\n", err)
 		return ExitAdapter
 	}
+	res.Unshipped = lines
 	return write(stdout, stderr, *format, q, p, res)
+}
+
+// readSpool writes what the query needs of the spool's unshipped records to a temporary folder, and
+// returns the files, how many lines they hold and what removes them.
+func readSpool(ctx context.Context, root string, q *query.Query, p query.Params) (map[string][]string, int64, func(), error) {
+	none := func() {}
+	dir, err := os.MkdirTemp("", "ynr-query-")
+	if err != nil {
+		return nil, 0, none, err
+	}
+	remove := func() { _ = os.RemoveAll(dir) }
+	mentions := ""
+	if q.Mentions != nil {
+		mentions = q.Mentions(p.Arg)
+	}
+	files, lines, err := unshipped.Read(ctx, root, dir, p.Since.Add(-q.Lookback-time.Hour), q.Signals, mentions)
+	if err != nil {
+		remove()
+		return nil, 0, none, err
+	}
+	return files, lines, remove, nil
 }
 
 // querySockets are the sockets ynr query asks, in order. An explicit --socket is the only one.

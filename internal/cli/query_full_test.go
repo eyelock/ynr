@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/eyelock/ynr/internal/spool"
 	"github.com/eyelock/ynr/internal/store"
 )
 
@@ -72,6 +73,89 @@ func TestQueryReadsTheStore(t *testing.T) {
 	code, out, _ = run("query", "trace", "5B8EFFF798038103D269B633813FC60C", "--store", store.FolderURL(dir))
 	if code != ExitOK || !strings.Contains(out, "ynh.run") || strings.Contains(out, "depth") {
 		t.Fatalf("trace = %d\n%s", code, out)
+	}
+}
+
+// TestQueryReadsTheSpoolWithNothingRunning: with no ynr serve, what a tool wrote is only in the
+// spool, and the query answers from it. Naming a store reads that store alone.
+func TestQueryReadsTheSpoolWithNothingRunning(t *testing.T) {
+	root := t.TempDir()
+	if err := spool.Init(root); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Unix(0, 1791235800000000000).UTC()
+	now = func() time.Time { return at.Add(time.Hour) }
+	defer func() { now = time.Now }()
+	path := filepath.Join(root, spool.LocalDir, "ynh-1-0001"+spool.OpenSuffix)
+	if err := os.WriteFile(path, []byte(runLine+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	empty := store.FolderURL(t.TempDir())
+	t.Setenv("YNR_STORE", empty)
+	temp := t.TempDir()
+	t.Setenv("TMPDIR", temp)
+	code, out, errs := run("query", "cost", "--format", "json", "--spool", root)
+	if code != ExitOK || !strings.Contains(out, "claude-opus-5-5") || !strings.Contains(out, `"unshipped_lines":1`) || !strings.Contains(out, `"version":1`) {
+		t.Fatalf("cost = %d %s %s", code, out, errs)
+	}
+	if _, err := os.Stat(filepath.Join(root, spool.StateDir, "positions.json")); !os.IsNotExist(err) {
+		t.Fatal("the query committed a position")
+	}
+	if left, _ := filepath.Glob(filepath.Join(temp, "ynr-query-*")); len(left) != 0 {
+		t.Fatalf("the query left spool records in %v", left)
+	}
+
+	// The rollups hold only what was shipped, so a window they answer does not read the spool.
+	code, out, errs = run("query", "cost", "--format", "json", "--spool", root, "--since", "30d")
+	if code != ExitOK || strings.Contains(out, "unshipped_lines") {
+		t.Fatalf("over 30 days = %d %s %s", code, out, errs)
+	}
+	code, out, errs = run("query", "cost", "--format", "json", "--spool", root, "--store", empty)
+	if code != ExitOK || strings.Contains(out, "claude-opus-5-5") || strings.Contains(out, "unshipped_lines") {
+		t.Fatalf("with --store = %d %s %s", code, out, errs)
+	}
+}
+
+// TestQueryAnswersWithoutASpoolItCannotRead: the store alone answers, and the query says so.
+func TestQueryAnswersWithoutASpoolItCannotRead(t *testing.T) {
+	root := t.TempDir()
+	if err := spool.Init(root); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(root, spool.StateDir, "positions.json"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("YNR_STORE", store.FolderURL(t.TempDir()))
+	code, _, errs := run("query", "sessions", "--spool", root)
+	if code != ExitOK || !strings.Contains(errs, "warning: answering without what is still in the spool") {
+		t.Fatalf("query = %d %q", code, errs)
+	}
+}
+
+// TestQueryMasksErasedHandlesFromTheSpool: a person erased from the store is erased from what is
+// still in the spool too.
+func TestQueryMasksErasedHandlesFromTheSpool(t *testing.T) {
+	root := t.TempDir()
+	if err := spool.Init(root); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Unix(0, 1791235800000000000).UTC()
+	now = func() time.Time { return at.Add(time.Hour) }
+	defer func() { now = time.Now }()
+	line := strings.Replace(runLine, `"attributes":[{"key":"ynh.run.outcome"`, `"attributes":[{"key":"user.name","value":{"stringValue":"alex"}},{"key":"ynh.run.outcome"`, 1)
+	if err := os.WriteFile(filepath.Join(root, spool.LocalDir, "ynh-1-0001"+spool.OpenSuffix), []byte(line+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("YNR_STORE", store.FolderURL(t.TempDir()))
+	if _, out, _ := run("query", "recent", "--spool", root); !strings.Contains(out, "alex") {
+		t.Fatalf("before erasing = %s", out)
+	}
+	list := filepath.Join(t.TempDir(), "erase.txt")
+	if err := os.WriteFile(list, []byte("alex\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errs := run("query", "recent", "--spool", root, "--erase", list); code != ExitOK || strings.Contains(out, "alex") || !strings.Contains(out, "(erased)") {
+		t.Fatalf("after erasing = %d %s %s", code, out, errs)
 	}
 }
 

@@ -12,3 +12,8 @@ import (
 func Run(context.Context, store.Reader, *Query, Params) (*Result, error) {
 	return nil, ErrSlim
 }
+
+// RunWith is not available in the slim build either.
+func RunWith(context.Context, store.Reader, map[string][]string, *Query, Params) (*Result, error) {
+	return nil, ErrSlim
+}

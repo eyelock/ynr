@@ -117,7 +117,8 @@ github.com/example/factory#lint-paydown  budget     1     42        0.2144    20
 github.com/example/factory#lint-paydown  converged  1     42        0.0731    2026-10-08 10:30:17
 ```
 
-With no `ynr serve` to ask, `ynr query` read the store's files directly. The answer is the same.
+With no `ynr serve` to ask, `ynr query` read the store's files directly, with anything still in the spool. The answer is
+the same.
 
 ## Compaction
 

@@ -73,6 +73,10 @@ type Reader struct {
 	// A follower (NewFollower) only watches: it keeps positions in memory, never deletes, and
 	// on its first poll starts at the end of each file unless fromStart.
 	follow, fromStart, primed bool
+	// A snapshot (NewSnapshot) is a follower that reads once. It skips files last written before
+	// notBefore, and keeps to the runs' budgets.
+	snapshot  bool
+	notBefore time.Time
 }
 
 // NewFollower opens a spool root to watch, for ynr tail: the same hostile-input rules as the
@@ -88,6 +92,25 @@ func NewFollower(root string, maxLine int, fromStart bool) (*Reader, error) {
 	}
 	return &Reader{Root: root, MaxLine: maxLine, Counters: &Counters{}, pos: &positions{Files: map[string]int64{}},
 		pending: map[string]time.Time{}, now: time.Now, follow: true, fromStart: fromStart}, nil
+}
+
+// NewSnapshot opens a spool root to read once what ynr serve has not shipped yet, for a query made
+// while it is not running. It is a follower: nothing is committed or deleted. It starts each file
+// where the shipping reader last committed, and skips a file last written before since, which
+// cannot hold a record that happened after it. RunUser and RunBudget apply as they do to that reader.
+func NewSnapshot(root string, maxLine int, since time.Time) (*Reader, error) {
+	r, err := NewFollower(root, maxLine, true)
+	if err != nil {
+		return nil, err
+	}
+	pos, err := loadPositions(root)
+	if err != nil {
+		return nil, err
+	}
+	pos.path = "" // never saved
+	r.pos, r.snapshot, r.notBefore = pos, true, since
+	r.used, r.over = map[string]int64{}, map[string]bool{}
+	return r, nil
 }
 
 // Init creates a spool root with its state folder and the laptop's local writer folder.
@@ -185,6 +208,11 @@ func (r *Reader) pollWriter(ctx context.Context, w Writer, h Handler, seen map[s
 			r.Counters.Rejected.Add(1)
 			continue
 		}
+		if !r.notBefore.IsZero() {
+			if fi, err := e.Info(); err == nil && fi.ModTime().Before(r.notBefore) {
+				continue
+			}
+		}
 		names = append(names, n)
 	}
 	sort.Strings(names)
@@ -206,7 +234,7 @@ func (r *Reader) OverBudget(w Writer) bool { return r.over[w.Rel] }
 // budgetLeft returns how many more bytes may be read from a run's folder, and whether a budget
 // applies.
 func (r *Reader) budgetLeft(w Writer) (int64, bool) {
-	if r.RunBudget == nil || w.Class != Run || r.follow {
+	if r.RunBudget == nil || w.Class != Run || (r.follow && !r.snapshot) {
 		return 0, false
 	}
 	return max(r.RunBudget(w)-r.used[w.Rel], 0), true
@@ -227,6 +255,10 @@ func (r *Reader) pollFile(w Writer, path string, owners []uint32, dev uint64, h 
 			return nil
 		}
 		if errors.Is(err, os.ErrNotExist) {
+			if name, open := strings.CutSuffix(path, OpenSuffix); open && r.snapshot {
+				// Closed since it was listed. There is no next poll to find it in.
+				return r.pollFile(w, name+ClosedSuffix, owners, dev, h, seen)
+			}
 			return nil
 		}
 		return err
@@ -255,7 +287,7 @@ func (r *Reader) pollFile(w Writer, path string, owners []uint32, dev uint64, h 
 		r.cutOff(w)
 	}
 	consumed, handErr := r.readLines(w, bufio.NewReaderSize(io.LimitReader(f, limit), 64<<10), h)
-	if w.Class == Run && !r.follow {
+	if w.Class == Run && (!r.follow || r.snapshot) {
 		r.used[w.Rel] += consumed
 	}
 	if r.Ship != nil && consumed > 0 {
