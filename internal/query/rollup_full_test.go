@@ -96,7 +96,7 @@ func TestAYearOfCostReadsOnlyTheRollups(t *testing.T) {
 		}
 	}
 	res := run(t, r, "cost", Params{Since: now.Add(-365 * 24 * time.Hour), Until: now})
-	if !res.FromRollups || res.Files != 6 { // August and September by month, October 1 by day, for each kind
+	if !res.FromRollups || res.Files != 3 { // the cost rollups: August and September by month, October 1 by day
 		t.Fatalf("from rollups %v, %d files", res.FromRollups, res.Files)
 	}
 	if got := rows(res); len(got) != 1 || got[0] != "(all seats) claude-opus-5-5 4 6 4000 800 <nil> <nil>" {
@@ -118,7 +118,7 @@ func TestAYearOfCostReadsOnlyTheRollups(t *testing.T) {
 func shipRun(t *testing.T, r store.Reader, id string, cost float64, at time.Time) {
 	t.Helper()
 	ship(t, r, store.Traces, at.Add(5*time.Minute), "local.a",
-		traceLine(t, runSpan(traceA, id, "github.com/eyelock/ynr#lint", "converged", "claude-opus-5-5", cost, at)))
+		traceLine(t, runSpan(id+id, id, "github.com/eyelock/ynr#lint", "converged", "claude-opus-5-5", cost, at)))
 }
 
 // TestLongWindowSeesTheOpenDay: rollups are written after a day closes, so a window longer than
@@ -150,7 +150,7 @@ func TestLongWindowSeesTheOpenDay(t *testing.T) {
 	}
 	shipRun(t, r, "4444444444444444", 8, time.Date(2026, 10, 2, 9, 0, 0, 0, time.UTC)) // after the compaction: no rollup for Oct 2 hours it holds
 	// Remove Oct 2's rollup if compaction made one, to stand for a day serve missed.
-	for _, kind := range []string{store.RollupRuns, store.RollupMetrics} {
+	for _, kind := range []string{store.RollupRuns, store.RollupMetrics, store.RollupCost} {
 		_ = r.Delete(context.Background(), store.RollupKey(kind, store.Daily, time.Date(2026, 10, 2, 0, 0, 0, 0, time.UTC)))
 	}
 	res = run(t, r, "cost", long)

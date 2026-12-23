@@ -39,8 +39,11 @@ func rollDay(ctx context.Context, r store.Reader, day time.Time) error {
 		return err
 	}
 	d := "DATE " + literal(day.Format("2006-01-02"))
-	return writeRollups(ctx, r, day, store.Daily,
-		macroSQL()+batchSQL(files.Batches)+combinedSQL(files.Parts), dayRunsSQL(d), dayMetricsSQL(d))
+	if err := writeRollups(ctx, r, day, store.Daily,
+		macroSQL()+batchSQL(files.Batches)+combinedSQL(files.Parts), dayRunsSQL(d), dayMetricsSQL(d)); err != nil {
+		return err
+	}
+	return rollDayCost(ctx, r, day)
 }
 
 // dayRunsSQL and dayMetricsSQL are a day's rollup rows, from spans and metric_points holding the
@@ -119,6 +122,9 @@ func rollMonth(ctx context.Context, r store.Reader, month time.Time) error {
 	m := "DATE " + literal(month.Format("2006-01-02"))
 	setup := fmt.Sprintf("CREATE VIEW run_days AS %s;\nCREATE VIEW metric_days AS %s;",
 		rollupSource(runs, runRollupCols), rollupSource(metrics, metricRollupCols))
+	if err := rollMonthCost(ctx, r, month); err != nil {
+		return err
+	}
 	return writeRollups(ctx, r, month, store.Monthly, setup,
 		fmt.Sprintf(`SELECT %s AS day, lane, model, outcome, harness, repo, sum(runs) AS runs, sum(cost_usd) AS cost_usd,
   sum(input_tokens) AS input_tokens, sum(output_tokens) AS output_tokens, sum(duration_ms) AS duration_ms
@@ -135,11 +141,6 @@ FROM sessions GROUP BY name, unit, type, temporality, service, attributes`, roll
 }
 
 func writeRollups(ctx context.Context, r store.Reader, t time.Time, period, setup, runs, metrics string) error {
-	tmp, err := os.MkdirTemp("", "ynr-rollup-")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.RemoveAll(tmp) }()
 	db, err := sql.Open("duckdb", "")
 	if err != nil {
 		return err
@@ -150,19 +151,29 @@ func writeRollups(ctx context.Context, r store.Reader, t time.Time, period, setu
 		return err
 	}
 	for kind, q := range map[string]string{store.RollupRuns: runs, store.RollupMetrics: metrics} {
-		out := filepath.Join(tmp, kind+".parquet")
-		if _, err := db.ExecContext(ctx, fmt.Sprintf("COPY (%s) TO %s (FORMAT parquet, COMPRESSION zstd, %s)", q, literal(out), schemaKV)); err != nil {
-			return fmt.Errorf("%s %s rollup for %s: %w", period, kind, t.Format("2006-01-02"), err)
-		}
-		b, err := os.ReadFile(out)
-		if err != nil {
-			return err
-		}
-		if err := r.Replace(ctx, store.RollupKey(kind, period, t), b); err != nil {
+		if err := writeRollup(ctx, db, r, kind, period, t, q); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// writeRollup writes q's rows from db as one kind's rollup.
+func writeRollup(ctx context.Context, db *sql.DB, r store.Reader, kind, period string, t time.Time, q string) error {
+	tmp, err := os.MkdirTemp("", "ynr-rollup-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	out := filepath.Join(tmp, kind+".parquet")
+	if _, err := db.ExecContext(ctx, fmt.Sprintf("COPY (%s) TO %s (FORMAT parquet, COMPRESSION zstd, %s)", q, literal(out), schemaKV)); err != nil {
+		return fmt.Errorf("%s %s rollup for %s: %w", period, kind, t.Format("2006-01-02"), err)
+	}
+	b, err := os.ReadFile(out)
+	if err != nil {
+		return err
+	}
+	return r.Replace(ctx, store.RollupKey(kind, period, t), b)
 }
 
 // rollupSource reads rollup files, or is empty with the rollup's columns.
@@ -242,6 +253,9 @@ func hasRecords(ctx context.Context, r store.Reader, signal string, day time.Tim
 // once, by the day its records were received, as a rollup counts it, whole days either way.
 // Unshipped records count as received now, as they would be if ynr serve shipped them now.
 func runRollups(ctx context.Context, r store.Reader, unshipped Unshipped, q *Query, p Params) (*Result, error) {
+	if q.CostRollup {
+		return costRollups(ctx, r, unshipped, q, p)
+	}
 	runs, runDays, err := rollupFiles(ctx, r, store.RollupRuns, p.Since, p.Until)
 	if err != nil {
 		return nil, err
@@ -323,7 +337,6 @@ CREATE TABLE open_metrics AS SELECT %s WHERE false;`, runRollupCols, metricRollu
 	out, err := runOn(ctx, db, &rq, p)
 	if out != nil {
 		out.Files, out.FromRollups, out.FromRecords = res.Files+len(runs)+len(metrics), true, res.FromRecords
-		out.Note = q.RollupNote
 	}
 	return out, err
 }

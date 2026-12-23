@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -127,33 +128,81 @@ func TestCostReadsOpenCodeCacheTokens(t *testing.T) {
 	}
 }
 
-// TestLongCostSaysVendorSpendIsLeftOut: ynr #241. The rollups count ynh.run spans only, so a window
-// over 7 days holding Claude Code and OpenCode model calls has no rows for them, and says why.
-func TestLongCostSaysVendorSpendIsLeftOut(t *testing.T) {
+// TestLongCostCountsVendorSpend: ynr #241. A window over 7 days counts the Claude Code and
+// OpenCode model calls a shorter one counts, from records and from rollups, and a run received on
+// both sides of midnight is counted once.
+func TestLongCostCountsVendorSpend(t *testing.T) {
 	r := openStore(t)
-	d := now.Add(-time.Hour)
-	ship(t, r, store.Traces, d, "local.a", traceLine(t,
-		span{trace: traceA, id: "1111111111111111", name: "claude_code.llm_request", start: d, dur: time.Second,
-			res:   map[string]any{"service.name": "claude-code", "ynh.session.id": "a"},
-			attrs: map[string]any{"model": "m1", "cost_usd": 0.7}},
-		span{trace: traceA, id: "2222222222222222", name: "SessionStep.attempt", start: d, dur: time.Second,
-			res:   map[string]any{"service.name": "opencode", "ynh.session.id": "b"},
-			attrs: map[string]any{"gen_ai.request.model": "m2", "opencode.usage.cost_usd": 0.5}}))
+	midnight := now.Truncate(24 * time.Hour).Add(-3 * 24 * time.Hour)
+	before, after := midnight.Add(-time.Minute), midnight.Add(time.Minute)
+	put := func(at time.Time, id, name, session, model string, cost float64) {
+		t.Helper()
+		attrs := map[string]any{"model": model, "cost_usd": cost}
+		res := map[string]any{"service.name": "claude-code", "ynh.session.id": session}
+		if name == "SessionStep.attempt" {
+			attrs = map[string]any{"gen_ai.request.model": model, "opencode.usage.cost_usd": cost}
+			res["service.name"] = "opencode"
+		}
+		ship(t, r, store.Traces, at, "local.a", traceLine(t,
+			span{trace: traceA, id: id, name: name, start: at, dur: time.Second, res: res, attrs: attrs}))
+	}
+	// Model calls either side of midnight, and the ynh.run span that totals them.
+	put(before, "1111111111111111", "claude_code.llm_request", "a", "m1", 0.7)
+	put(after, "2222222222222222", "claude_code.llm_request", "a", "m1", 0.25)
+	put(after, "3333333333333333", "ynh.run", "a", "m1", 0.95)
+	// A ynh.run span received before midnight and its model call after it: the span stands.
+	put(before, "4444444444444444", "ynh.run", "b", "m2", 0.5)
+	put(after, "5555555555555555", "SessionStep.attempt", "b", "m2", 0.5)
+	// An OpenCode run with no ynh.run span.
+	put(after, "6666666666666666", "SessionStep.attempt", "c", "m3", 0.125)
 
-	short := run(t, r, "cost", Params{})
-	if len(short.Rows) != 2 || short.Note != "" {
-		t.Fatalf("default window: %v, note %q", rows(short), short.Note)
+	long := Params{Since: now.Add(-10 * 24 * time.Hour), Until: now}
+	want := []string{
+		"(all seats) m1 1 0.95 <nil> <nil> <nil> <nil>",
+		"(all seats) m2 1 0.5 <nil> <nil> <nil> <nil>",
+		"(all seats) m3 1 0.125 <nil> <nil> <nil> <nil>",
 	}
-	long := run(t, r, "cost", Params{Since: now.Add(-10 * 24 * time.Hour), Until: now})
-	q, _ := Lookup("cost")
-	if len(long.Rows) != 0 || long.Note != q.RollupNote || long.Note == "" {
-		t.Fatalf("10 days: %v, note %q", rows(long), long.Note)
+	check := func(when string) {
+		t.Helper()
+		res := run(t, r, "cost", long)
+		if got := rows(res); !slices.Equal(got, want) || res.Note != "" {
+			t.Fatalf("%s: %v, note %q", when, got, res.Note)
+		}
 	}
-	var b bytes.Buffer
-	if err := EncodeJSON(&b, q, Params{}, long); err != nil {
+	check("from records")
+	c := Compaction{Grace: 10 * time.Minute, Keep: time.Hour, Lookback: 100 * 24 * time.Hour}
+	if _, err := Compact(context.Background(), r, c, now); err != nil {
 		t.Fatal(err)
 	}
-	if _, back, err := DecodeJSON(&b); err != nil || back.Note != long.Note {
+	check("rolled up")
+	for _, k := range keys(t, r, "compacted/") {
+		if err := r.Delete(context.Background(), k); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, k := range keys(t, r, "traces/") {
+		if err := r.Delete(context.Background(), k); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check("rollups alone")
+
+	// Days rolled up before there was a cost rollup, their records gone: ynh.run spans only, said so.
+	for _, k := range keys(t, r, "rollups/cost/") {
+		if err := r.Delete(context.Background(), k); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res := run(t, r, "cost", long)
+	q, _ := Lookup("cost")
+	if res.Note == "" || res.Note != q.RollupNote {
+		t.Fatalf("old rollups: %v, note %q", rows(res), res.Note)
+	}
+	var b bytes.Buffer
+	if err := EncodeJSON(&b, q, Params{}, res); err != nil {
+		t.Fatal(err)
+	}
+	if _, back, err := DecodeJSON(&b); err != nil || back.Note != res.Note {
 		t.Fatalf("note through JSON: %v", err)
 	}
 }

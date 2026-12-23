@@ -206,11 +206,16 @@ run is not counted twice; a run with no vendor span counts what its `ynh.run` sp
 
 Ordered by cost, highest first.
 
-Over more than 7 days, `cost` reads the [rollups](#long-windows), which count `ynh.run` spans only.
-Spend that only vendor model-call spans report is left out, so a longer window can show less than a
-shorter one, or no rows. A run counts what its `ynh.run` span reported. The answer says so: a `note`
-on standard error with the text format, `note` in the JSON, and a line on the dashboard. To count
-vendor spend, ask for 7 days or less.
+Over more than 7 days, `cost` reads the [rollups](#long-windows), in whole days by the day records
+were received, and counts vendor spans there too. A run received on more than one day is counted in
+`runs` once, on the first day, and its spend once: what the first day holds decides it. If that day
+has vendor spans, they count and the `ynh.run` span does not; if not, the `ynh.run` span counts and
+vendor spans received later do not. Each day looks back 7 days, so a run spread over more than that
+may be counted again. A window that starts after a run's first day counts its later spend but not the run.
+
+A day rolled up by an earlier ynr, whose records are gone, has only what `ynh.run` spans reported.
+The answer then says so: a `note` on standard error with the text format, `note` in the JSON, and a
+line on the dashboard.
 
 OpenCode 2.5.1's session-title model call makes no `SessionStep.attempt` span, so its tokens and cost
 are missing. An attempt that failed has a span with no usage, which adds nothing.
@@ -421,7 +426,7 @@ with no key, such as a per-launch one, drops the id, so its records read `(none)
 
 `runs` and `cost` answer a window longer than 7 days from the daily and monthly rollups instead of
 from records, in whole days. The `median_s` column is then empty, because a median cannot be rolled
-up. `cost` also leaves out spend that only vendor model-call spans report ([cost](#cost)). The other
+up. `cost` counts vendor model-call spans there too ([cost](#cost)). The other
 queries always read records, `seats`, `subagents` and `accounts` among them.
 
 Records still in the spool, when no server answers, are added to today's.

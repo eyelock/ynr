@@ -39,7 +39,9 @@ type Query struct {
 	// views run_rollups and metric_rollups, in whole days. Days with no rollup yet are in the
 	// views too, computed from their records.
 	RollupSQL string
-	// RollupNote is the Note of an answer read from the rollups.
+	// CostRollup says RollupSQL reads cost_rollups, which count vendor model-call spans too, and
+	// RollupNote is the Note of an answer that had to leave some of them out.
+	CostRollup bool
 	RollupNote string
 	// SQL is DuckDB SQL over spans, logs and metric_points (batches.sql), with the
 	// named parameters $since and $until (timestamps), $arg, $lane and $labels (text; match $labels with labels_match).
@@ -258,18 +260,19 @@ FROM t JOIN tree USING (span_id)
 ORDER BY tree.path, t.span_id`,
 	},
 	{
-		Name:    "cost",
-		Help:    "what runs cost and the tokens they used, by seat and model: vendor spans summed into their run by ynh.session.id (--label wheelhouse:<name> or seat:<command> to pick)",
-		Since:   7 * 24 * time.Hour,
-		Signals: []string{store.Traces, store.Logs},
-		SQL:     costSQL,
-		RollupNote: "over more than 7 days, cost counts only what ynh.run spans reported: spend that only vendor " +
-			"model-call spans report (Claude Code, OpenCode) is left out; ask for 7 days or less to count it",
+		Name:       "cost",
+		Help:       "what runs cost and the tokens they used, by seat and model: vendor spans summed into their run by ynh.session.id (--label wheelhouse:<name> or seat:<command> to pick)",
+		Since:      7 * 24 * time.Hour,
+		Signals:    []string{store.Traces, store.Logs},
+		SQL:        costSQL,
+		CostRollup: true,
+		RollupNote: "some days in this window were rolled up before ynr counted vendor spend and their records " +
+			"are gone: for those days, spend that only vendor model-call spans report is left out",
 		RollupSQL: `
 SELECT '(all seats)' AS seat, coalesce(model, '(unknown)') AS model, sum(runs) AS runs, round(sum(cost_usd), 4) AS cost_usd,
        sum(input_tokens) AS input_tokens, sum(output_tokens) AS output_tokens,
-       NULL::BIGINT AS cache_read_tokens, NULL::BIGINT AS cache_creation_tokens
-FROM run_rollups
+       sum(cache_read_tokens) AS cache_read_tokens, sum(cache_creation_tokens) AS cache_creation_tokens
+FROM cost_rollups
 WHERE $lane = '' OR lane = $lane
 GROUP BY ALL
 ORDER BY cost_usd DESC NULLS LAST, model`,

@@ -128,6 +128,9 @@ func rollUp(ctx context.Context, r store.Reader, c Compaction, now time.Time, to
 		need := touched[d]
 		if !need {
 			have, err := exists(ctx, r, store.RollupKey(store.RollupRuns, store.Daily, d))
+			if err == nil && have {
+				have, err = exists(ctx, r, store.RollupKey(store.RollupCost, store.Daily, d))
+			}
 			if err != nil {
 				errs = append(errs, err)
 				continue

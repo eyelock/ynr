@@ -115,6 +115,18 @@ GROUP BY ALL
 ORDER BY day DESC, cost_usd DESC NULLS LAST, seat, agent`,
 }
 
+// usageSpans are the spans that report what a run used, and usageColumns what each reports, for
+// the cost query and its rollup.
+const (
+	usageSpans   = `(name IN ('ynh.run', 'claude_code.llm_request') OR (name = 'SessionStep.attempt' AND service = 'opencode'))`
+	usageColumns = `         coalesce(attr(attributes, 'gen_ai.response.model'), attr(attributes, 'model'), model) AS model,
+         TRY_CAST(coalesce(attr(attributes, 'gen_ai.usage.input_tokens'), attr(attributes, 'input_tokens')) AS BIGINT) AS input_tokens,
+         TRY_CAST(coalesce(attr(attributes, 'gen_ai.usage.output_tokens'), attr(attributes, 'output_tokens')) AS BIGINT) AS output_tokens,
+         TRY_CAST(coalesce(attr(attributes, 'gen_ai.usage.cache_read.input_tokens'), attr(attributes, 'cache_read_tokens')) AS BIGINT) AS cache_read_tokens,
+         TRY_CAST(coalesce(attr(attributes, 'gen_ai.usage.cache_write.input_tokens'), attr(attributes, 'gen_ai.usage.cache_creation.input_tokens'), attr(attributes, 'cache_creation_tokens')) AS BIGINT) AS cache_creation_tokens,
+         coalesce(cost_usd, TRY_CAST(coalesce(attr(attributes, 'cost_usd'), attr(attributes, 'opencode.usage.cost_usd')) AS DOUBLE)) AS cost_usd`
+)
+
 // costSQL is the cost query: a run is one ynh.session.id, one launch (ynw-isro1), and the vendor's
 // own model-call spans (Claude Code's llm_request, OpenCode's SessionStep.attempt, which names its
 // cost and cache writes its own way) are summed into it by that id; the trace id is only a second link, used
@@ -126,15 +138,10 @@ WITH ` + sessionSeats + `, usage AS (
   SELECT coalesce(session_of(resource, attributes), trace_id) AS run,
          name <> 'ynh.run' AS vendor,
          ` + seatSQL + ` AS seat,
-         coalesce(attr(attributes, 'gen_ai.response.model'), attr(attributes, 'model'), model) AS model,
-         TRY_CAST(coalesce(attr(attributes, 'gen_ai.usage.input_tokens'), attr(attributes, 'input_tokens')) AS BIGINT) AS input_tokens,
-         TRY_CAST(coalesce(attr(attributes, 'gen_ai.usage.output_tokens'), attr(attributes, 'output_tokens')) AS BIGINT) AS output_tokens,
-         TRY_CAST(coalesce(attr(attributes, 'gen_ai.usage.cache_read.input_tokens'), attr(attributes, 'cache_read_tokens')) AS BIGINT) AS cache_read_tokens,
-         TRY_CAST(coalesce(attr(attributes, 'gen_ai.usage.cache_write.input_tokens'), attr(attributes, 'gen_ai.usage.cache_creation.input_tokens'), attr(attributes, 'cache_creation_tokens')) AS BIGINT) AS cache_creation_tokens,
-         coalesce(cost_usd, TRY_CAST(coalesce(attr(attributes, 'cost_usd'), attr(attributes, 'opencode.usage.cost_usd')) AS DOUBLE)) AS cost_usd
+` + usageColumns + `
   FROM spans
   LEFT JOIN sessions s ON s.sid = session_of(resource, attributes)
-  WHERE (name IN ('ynh.run', 'claude_code.llm_request') OR (name = 'SessionStep.attempt' AND service = 'opencode'))
+  WHERE ` + usageSpans + `
     AND time >= $since AND time < $until AND ($lane = '' OR lane = $lane) AND labels_match(labels, $labels)
 ), kept AS (
   SELECT *, bool_or(vendor) OVER (PARTITION BY run) AS has_vendor FROM usage
