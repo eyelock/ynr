@@ -13,14 +13,12 @@ import (
 // ErrRejected marks a file the hostile-input rules refuse to read.
 var ErrRejected = errors.New("spool: file rejected")
 
-// identity is what a file is, independent of its name: renaming an .open.jsonl file when it
-// closes keeps its identity, so its position survives the rename.
+// identity is the file behind a name. Its device number is not stable: macOS can give the same
+// volume another one after a reboot.
 type identity struct {
 	Dev uint64
 	Ino uint64
 }
-
-func (id identity) String() string { return fmt.Sprintf("%d:%d", id.Dev, id.Ino) }
 
 // devNum widens a device number, whose type differs by platform (int32 on macOS, uint64 on
 // Linux), without a conversion that is redundant on one of them.

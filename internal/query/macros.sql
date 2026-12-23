@@ -17,6 +17,11 @@ CREATE MACRO attr(l, key) AS list_filter(l, lambda a: a.k = key)[1].v;
 -- An attribute from the resource, where ynr stamps what a run's manifest says, else the record.
 CREATE MACRO pick(res, att, key) AS coalesce(attr(res, key), attr(att, key));
 
+-- The session a record belongs to: its own ynh.session.id before its resource's. A session launched
+-- from inside another inherits that one's OTEL_RESOURCE_ATTRIBUTES, and the launching session's
+-- relay stamps them too, so the resource of its ynh.session records names the session that launched it.
+CREATE MACRO session_of(res, att) AS coalesce(attr(att, 'ynh.session.id'), attr(res, 'ynh.session.id'));
+
 -- The session that launched a record's session: what ynh says, else the other id on the resource,
 -- which a nested launch inherits (see session_of).
 CREATE MACRO parent_session(res, att) AS

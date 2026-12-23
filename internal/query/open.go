@@ -27,13 +27,13 @@ var openRunsCTE = fmt.Sprintf(`open_runs AS (
   SELECT sid, min(time) AS started, min(trace_id) AS trace_id, any_value(lane) AS lane,
          any_value(item_key) AS item_key, any_value(actor) AS actor,
          any_value(coalesce(harness, pick(resource, attributes, 'ynh.harness.name'))) AS seat
-  FROM (SELECT *, pick(resource, attributes, 'ynh.session.id') AS sid FROM logs WHERE event = 'ynh.session.started')
+  FROM (SELECT *, session_of(resource, attributes) AS sid FROM logs WHERE event = 'ynh.session.started')
   WHERE sid IS NOT NULL AND time >= $since AND time < $until AND ($lane = '' OR lane = $lane) AND labels_match(labels, $labels)
-    AND sid NOT IN (SELECT pick(resource, attributes, 'ynh.session.id') FROM spans
-                    WHERE name = 'ynh.session' AND time < $until AND pick(resource, attributes, 'ynh.session.id') IS NOT NULL)
+    AND sid NOT IN (SELECT session_of(resource, attributes) FROM spans
+                    WHERE name = 'ynh.session' AND time < $until AND session_of(resource, attributes) IS NOT NULL)
   GROUP BY sid
 ), seen AS (
-  SELECT pick(resource, attributes, 'ynh.session.id') AS sid, max(time) AS last_span
+  SELECT session_of(resource, attributes) AS sid, max(time) AS last_span
   FROM spans WHERE name <> 'ynh.session' AND time < $until GROUP BY ALL
 ), open_state AS (
   SELECT o.*, greatest(o.started, coalesce(s.last_span, o.started)) AS last_seen,

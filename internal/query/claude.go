@@ -22,11 +22,11 @@ import (
 // began before the window and is still running at its end has neither, and its records are unnamed.
 const sessionSeats = `sessions AS (
   SELECT sid, min(seat_name) AS session_seat FROM (
-    SELECT pick(resource, attributes, 'ynh.session.id') AS sid,
+    SELECT session_of(resource, attributes) AS sid,
            pick(resource, attributes, 'ynh.harness.name') AS seat_name
     FROM spans WHERE name = 'ynh.session'
     UNION ALL
-    SELECT pick(resource, attributes, 'ynh.session.id') AS sid,
+    SELECT session_of(resource, attributes) AS sid,
            pick(resource, attributes, 'ynh.harness.name') AS seat_name
     FROM logs WHERE event = 'ynh.session.started'
   ) WHERE sid IS NOT NULL AND seat_name IS NOT NULL
@@ -48,7 +48,7 @@ WITH %[3]s, pts AS (
   SELECT CAST(time AS DATE) AS day, %[2]s AS dim, name, attr(attributes, 'type') AS kind,
          temporality, value, list_sort(resource) AS resource, list_sort(attributes) AS attributes, start_time
   FROM metric_points
-  LEFT JOIN sessions s ON s.sid = pick(resource, attributes, 'ynh.session.id')
+  LEFT JOIN sessions s ON s.sid = session_of(resource, attributes)
   WHERE name IN ('claude_code.token.usage', 'claude_code.cost.usage', 'claude_code.active_time.total')
     AND time >= $since AND time < $until AND ($lane = '' OR lane = $lane) AND labels_match(labels, $labels)
 ), series AS (
@@ -108,7 +108,7 @@ SELECT strftime(CAST(time AS DATE), '%Y-%m-%d') AS day, ` + seatSQL + ` AS seat,
        round(sum(TRY_CAST(attr(attributes, 'cost_usd') AS DOUBLE)), 4) AS cost_usd,
        round(sum(TRY_CAST(attr(attributes, 'duration_ms') AS DOUBLE)) / 1000, 1) AS request_s
 FROM logs
-LEFT JOIN sessions s ON s.sid = pick(resource, attributes, 'ynh.session.id')
+LEFT JOIN sessions s ON s.sid = session_of(resource, attributes)
 WHERE event IN ('api_request', 'claude_code.api_request')
   AND time >= $since AND time < $until AND ($lane = '' OR lane = $lane) AND labels_match(labels, $labels)
 GROUP BY ALL
@@ -122,7 +122,7 @@ ORDER BY day DESC, cost_usd DESC NULLS LAST, seat, agent`,
 // still shows. A run is named a seat by the same sessions CTE the seats query uses.
 const costSQL = `
 WITH ` + sessionSeats + `, usage AS (
-  SELECT coalesce(pick(resource, attributes, 'ynh.session.id'), trace_id) AS run,
+  SELECT coalesce(session_of(resource, attributes), trace_id) AS run,
          name = 'claude_code.llm_request' AS vendor,
          ` + seatSQL + ` AS seat,
          coalesce(attr(attributes, 'gen_ai.response.model'), attr(attributes, 'model'), model) AS model,
@@ -132,7 +132,7 @@ WITH ` + sessionSeats + `, usage AS (
          TRY_CAST(coalesce(attr(attributes, 'gen_ai.usage.cache_write.input_tokens'), attr(attributes, 'cache_creation_tokens')) AS BIGINT) AS cache_creation_tokens,
          coalesce(cost_usd, TRY_CAST(attr(attributes, 'cost_usd') AS DOUBLE)) AS cost_usd
   FROM spans
-  LEFT JOIN sessions s ON s.sid = pick(resource, attributes, 'ynh.session.id')
+  LEFT JOIN sessions s ON s.sid = session_of(resource, attributes)
   WHERE name IN ('ynh.run', 'claude_code.llm_request')
     AND time >= $since AND time < $until AND ($lane = '' OR lane = $lane) AND labels_match(labels, $labels)
 ), kept AS (

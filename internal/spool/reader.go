@@ -145,7 +145,7 @@ func NewReader(root string, maxLine int) (*Reader, error) {
 // is committed only after h has accepted its lines, and a closed file is deleted only once
 // everything in it is committed, so a crash re-reads rather than loses (shipping is at least
 // once, ADR-004).
-func (r *Reader) Poll(ctx context.Context, h Handler) error {
+func (r *Reader) Poll(ctx context.Context, h Handler) (err error) {
 	writers, err := Writers(r.Root, r.Counters)
 	if err != nil {
 		return err
@@ -153,10 +153,13 @@ func (r *Reader) Poll(ctx context.Context, h Handler) error {
 	seen := map[string]bool{}
 	defer func() {
 		r.primed = true
-		r.pos.prune(seen)
-		for k := range r.pending {
-			if !seen[k] {
-				delete(r.pending, k)
+		// A poll that stopped early has not seen every file, so it forgets none.
+		if err == nil {
+			r.pos.prune(seen)
+			for k := range r.pending {
+				if !seen[k] {
+					delete(r.pending, k)
+				}
 			}
 		}
 		_ = r.pos.save()
@@ -266,9 +269,9 @@ func (r *Reader) pollFile(w Writer, path string, owners []uint32, dev uint64, h 
 		return err
 	}
 	defer func() { _ = f.Close() }()
-	key := id.String()
+	key := positionKey(Source(w, path), id)
 	seen[key] = true
-	offset, known := r.pos.Files[key]
+	offset, known := r.pos.lookup(key, id, size)
 	if r.follow && !known && !r.primed && !r.fromStart {
 		offset = size // a follower starts at the end of what was there before it
 	}
@@ -276,6 +279,9 @@ func (r *Reader) pollFile(w Writer, path string, owners []uint32, dev uint64, h 
 		offset = 0 // replaced or truncated: start again
 	}
 	closed := !strings.HasSuffix(path, OpenSuffix)
+	if known {
+		r.pos.Files[key] = offset // an entry under an earlier key moves to this one
+	}
 	if r.Ship != nil && !r.due(key, size-offset, closed) {
 		return nil
 	}
