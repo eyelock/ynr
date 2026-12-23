@@ -169,11 +169,12 @@ func combinedSQL(parts map[string][]string) string {
 
 // maskedParquet reads compacted parts with erased handles masked: a part written before a handle
 // was erased still holds it until its hour is compacted again. The session id is worked out again
-// too: parts written up to v0.6.0 hold the resource's, which for a nested session is its parent's.
+// too: parts written up to v0.6.0 hold the resource's, which for a nested session is its parent's,
+// and the earliest hold none, so it is left out and added rather than replaced.
 func maskedParquet(files []string) string {
 	return "SELECT * REPLACE (mask_attrs(resource) AS resource, mask_attrs(attributes) AS attributes, " +
-		"session_of(resource, attributes) AS session_id, " +
-		"CASE WHEN erased(actor) THEN '" + Erased + "' ELSE actor END AS actor) FROM " + parquet(files)
+		"CASE WHEN erased(actor) THEN '" + Erased + "' ELSE actor END AS actor) FROM (" +
+		"SELECT COLUMNS(lambda c: c <> 'session_id'), session_of(resource, attributes) AS session_id FROM " + parquet(files) + ")"
 }
 
 // parquet reads compacted parts, matching columns by name: a store holds parts of more than one

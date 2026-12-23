@@ -233,8 +233,9 @@ func TestNestedSessionsCountUnderTheirOwnSeat(t *testing.T) {
 	}
 }
 
-// A part compacted by v0.6.0 or earlier holds a nested session's parent as its session_id. It reads
-// as the session's own, as a batch of the same records does.
+// A part compacted by v0.6.0 or earlier holds a nested session's parent as its session_id, and the
+// earliest parts have no such column. Either reads as the session's own, as a batch of the same
+// records does.
 func TestAnOldPartsNestedSessionIsItsOwn(t *testing.T) {
 	ctx := context.Background()
 	r := openStore(t)
@@ -264,21 +265,32 @@ func TestAnOldPartsNestedSessionIsItsOwn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	old := filepath.Join(t.TempDir(), "old.parquet")
+	whole := filepath.Join(t.TempDir(), "whole.parquet") // the part itself is replaced below
+	if data, err := os.ReadFile(path); err != nil {
+		t.Fatal(err)
+	} else if err := os.WriteFile(whole, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	db, err := sql.Open("duckdb", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	if _, err := db.ExecContext(ctx, "COPY (SELECT * REPLACE ('desk' AS session_id) FROM read_parquet("+literal(path)+")) TO "+literal(old)+" (FORMAT parquet)"); err != nil {
-		t.Fatal(err)
+	for from, columns := range map[string]string{
+		"a part with the parent's id": "* REPLACE ('desk' AS session_id)",
+		"a part with no session_id":   "* EXCLUDE (session_id)",
+	} {
+		old := filepath.Join(t.TempDir(), "old.parquet")
+		if _, err := db.ExecContext(ctx, "COPY (SELECT "+columns+" FROM read_parquet("+literal(whole)+")) TO "+literal(old)+" (FORMAT parquet)"); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(old)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Replace(ctx, part, data); err != nil {
+			t.Fatal(err)
+		}
+		bothClaims(from)
 	}
-	data, err := os.ReadFile(old)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := r.Replace(ctx, part, data); err != nil {
-		t.Fatal(err)
-	}
-	bothClaims("an old part")
 }
