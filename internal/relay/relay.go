@@ -2,7 +2,8 @@
 // Vendor CLIs export only over the network; the relay turns that into spool files, so their
 // telemetry gets the same reading, stamping and shipping as everything else. Before writing, it
 // strips the attributes that name the machine, the user or a path under their home (ADR-006),
-// since a vendor cannot always be told not to send them. The agent can
+// since a vendor cannot always be told not to send them. OpenCode's records are held to an
+// allow-list instead (opencode.go). The agent can
 // reach the relay, so it listens on loopback only and bounds request size, memory and rate.
 package relay
 
@@ -26,6 +27,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog/plogotlp"
 	"go.opentelemetry.io/collector/pdata/pmetric/pmetricotlp"
+	"go.opentelemetry.io/collector/pdata/ptrace"
 	"go.opentelemetry.io/collector/pdata/ptrace/ptraceotlp"
 	"golang.org/x/time/rate"
 
@@ -94,7 +96,7 @@ func ErrStandingResourceAttr(listen string) error {
 
 // Stats counts what the relay did with the requests it received.
 type Stats struct {
-	Accepted  int64 // requests written to the spool
+	Accepted  int64 // requests accepted
 	TooLarge  int64 // refused: over MaxRequest
 	Busy      int64 // refused: over MaxMemory
 	Limited   int64 // refused: over the rate limit
@@ -103,7 +105,10 @@ type Stats struct {
 	// Unknown counts, by name, the attributes on Claude Code's records whose names are not on
 	// ClaudeCodeAttributes (the list for ClaudeCodePin). Names only, never values.
 	Unknown map[string]int64
-	Spool   spoolexporter.Stats
+	// OpenCodeDropped counts the spans, log records and metric data points from OpenCode that the
+	// allow-list kept out of the spool.
+	OpenCodeDropped int64
+	Spool           spoolexporter.Stats
 }
 
 // Relay is a running relay.
@@ -120,6 +125,7 @@ type Relay struct {
 	active   atomic.Int64 // requests being handled now
 
 	accepted, tooLarge, busy, limited, malformed, stripped atomic.Int64
+	openCodeDropped                                        atomic.Int64
 }
 
 // New validates cfg and starts listening. Serve then handles requests.
@@ -235,6 +241,9 @@ func New(cfg Config) (*Relay, error) {
 	mux.HandleFunc("/v1/traces", r.handle(r.decodeTraces))
 	mux.HandleFunc("/v1/metrics", r.handle(r.decodeMetrics))
 	mux.HandleFunc("/v1/logs", r.handle(r.decodeLogs))
+	mux.HandleFunc("/opencode/v1/traces", r.handle(r.decodeOpenCodeTraces))
+	mux.HandleFunc("/opencode/v1/metrics", r.handle(r.decodeOpenCodeMetrics))
+	mux.HandleFunc("/opencode/v1/logs", r.handle(r.decodeOpenCodeLogs))
 	r.srv = &http.Server{
 		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
@@ -268,8 +277,9 @@ func (r *Relay) Stats() Stats {
 	return Stats{
 		Accepted: r.accepted.Load(), TooLarge: r.tooLarge.Load(), Busy: r.busy.Load(),
 		Limited: r.limited.Load(), Malformed: r.malformed.Load(), Stripped: r.stripped.Load(),
-		Unknown: unknown,
-		Spool:   r.w.Stats(),
+		Unknown:         unknown,
+		OpenCodeDropped: r.openCodeDropped.Load(),
+		Spool:           r.w.Stats(),
 	}
 }
 
@@ -346,12 +356,17 @@ func (r *Relay) decodeTraces(b []byte, js bool) ([]byte, int, error) {
 	if err := unmarshal(req.UnmarshalJSON, req.UnmarshalProto, b, js); err != nil {
 		return nil, 0, err
 	}
-	r.stripped.Add(int64(r.scrub.traces(req.Traces())))
-	for _, rs := range req.Traces().ResourceSpans().All() {
+	return r.writeTraces(r.filterTraces(req.Traces(), false))
+}
+
+// writeTraces scrubs and stamps td and returns it as OTLP JSON with its span count.
+func (r *Relay) writeTraces(td ptrace.Traces) ([]byte, int, error) {
+	r.stripped.Add(int64(r.scrub.traces(td)))
+	for _, rs := range td.ResourceSpans().All() {
 		r.stamp(rs.Resource().Attributes())
 	}
-	out, err := req.MarshalJSON()
-	return out, req.Traces().SpanCount(), err
+	out, err := ptraceotlp.NewExportRequestFromTraces(td).MarshalJSON()
+	return out, td.SpanCount(), err
 }
 
 func (r *Relay) decodeMetrics(b []byte, js bool) ([]byte, int, error) {
@@ -359,6 +374,7 @@ func (r *Relay) decodeMetrics(b []byte, js bool) ([]byte, int, error) {
 	if err := unmarshal(req.UnmarshalJSON, req.UnmarshalProto, b, js); err != nil {
 		return nil, 0, err
 	}
+	r.dropMetrics(req.Metrics(), false)
 	r.stripped.Add(int64(r.scrub.metrics(req.Metrics())))
 	for _, rm := range req.Metrics().ResourceMetrics().All() {
 		r.stamp(rm.Resource().Attributes())
@@ -372,6 +388,7 @@ func (r *Relay) decodeLogs(b []byte, js bool) ([]byte, int, error) {
 	if err := unmarshal(req.UnmarshalJSON, req.UnmarshalProto, b, js); err != nil {
 		return nil, 0, err
 	}
+	r.dropLogs(req.Logs(), false)
 	r.stripped.Add(int64(r.scrub.logs(req.Logs())))
 	for _, rl := range req.Logs().ResourceLogs().All() {
 		r.stamp(rl.Resource().Attributes())
