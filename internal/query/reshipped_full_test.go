@@ -90,3 +90,35 @@ func TestReshippedRecordsCountOnce(t *testing.T) {
 		}
 	}
 }
+
+// A resource with no attributes is still part of a record's identity: two records that differ are
+// both kept, and one shipped twice still counts once.
+func TestRecordsWithNoResourceAttributesStayApart(t *testing.T) {
+	r := openStore(t)
+	at := now.Add(-time.Hour)
+	point := func(value float64) []byte {
+		return usageLine(t, "m", pmetric.AggregationTemporalityDelta, value, at, at, nil, nil)
+	}
+	histogram := func(count uint64) []byte {
+		md := pmetric.NewMetrics()
+		m := md.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+		m.SetName("h")
+		dp := m.SetEmptyHistogram().DataPoints().AppendEmpty()
+		dp.SetCount(count)
+		dp.SetTimestamp(pcommon.NewTimestampFromTime(at))
+		b, err := (&pmetric.JSONMarshaler{}).MarshalMetrics(md)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	ship(t, r, store.Logs, at, "local.a", eventLine(t, "a", at, nil, nil), eventLine(t, "b", at, nil, nil))
+	ship(t, r, store.Logs, at.Add(time.Minute), "local.b", eventLine(t, "a", at, nil, nil))
+	ship(t, r, store.Metrics, at, "local.a", point(1), point(2), histogram(3), histogram(4))
+	ship(t, r, store.Metrics, at.Add(time.Minute), "local.b", point(1), histogram(3))
+	q := &Query{Name: "kept", Since: 24 * time.Hour, Signals: []string{store.Logs, store.Metrics},
+		SQL: "SELECT (SELECT count(*) FROM logs), count(*), sum(value), sum(count) FROM metric_points"}
+	if got := rows(run2(t, r, q)); len(got) != 1 || got[0] != "2 4 3 7" {
+		t.Fatalf("logs, points, sum of values, sum of counts = %q", got)
+	}
+}
