@@ -240,7 +240,8 @@ func hasRecords(ctx context.Context, r store.Reader, signal string, day time.Tim
 // the records received on the days that do not yet: rollups are written after a day closes, so
 // the open day, and a closed day whose rollup is not written yet, have none. Each day is counted
 // once, by the day its records were received, as a rollup counts it, whole days either way.
-func runRollups(ctx context.Context, r store.Reader, q *Query, p Params) (*Result, error) {
+// Unshipped records count as received now, as they would be if ynr serve shipped them now.
+func runRollups(ctx context.Context, r store.Reader, unshipped Unshipped, q *Query, p Params) (*Result, error) {
 	runs, runDays, err := rollupFiles(ctx, r, store.RollupRuns, p.Since, p.Until)
 	if err != nil {
 		return nil, err
@@ -271,13 +272,17 @@ CREATE TABLE open_metrics AS SELECT %s WHERE false;`, runRollupCols, metricRollu
 		if slices.Contains(q.Signals, store.Metrics) && !metricDays[d] {
 			sigs, insert[store.Metrics] = append(sigs, store.Metrics), "INSERT INTO open_metrics BY NAME "+dayMetricsSQL("DATE "+literal(d.Format("2006-01-02")))
 		}
+		spooled := map[string][]string{}
+		if d.Equal(unshipped.Received.UTC().Truncate(24 * time.Hour)) {
+			spooled = unshipped.Batches
+		}
 		var have []string
 		for _, sig := range sigs {
 			ok, err := hasRecords(ctx, r, sig, d)
 			if err != nil {
 				return nil, err
 			}
-			if ok {
+			if ok || len(spooled[sig]) > 0 {
 				have = append(have, sig)
 			}
 		}
@@ -291,6 +296,9 @@ CREATE TABLE open_metrics AS SELECT %s WHERE false;`, runRollupCols, metricRollu
 		files, err := ReadHours(ctx, r, have, hours)
 		if err != nil {
 			return nil, err
+		}
+		for _, sig := range have {
+			files.Batches[sig] = append(files.Batches[sig], spooled[sig]...)
 		}
 		// The views are redefined for each day, so each is counted on its own.
 		if _, err := db.ExecContext(ctx, batchSQL(files.Batches)+combinedSQL(files.Parts)); err != nil {

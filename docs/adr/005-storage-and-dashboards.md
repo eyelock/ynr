@@ -96,8 +96,29 @@ S3, so there is one SQL dialect everywhere.
   any uncompacted batches (runs by outcome per lane, an item's history, one trace, cost by
   model). Each is served by the running `ynr serve` or `ynr central` as a JSON endpoint, which is
   what both the dashboard and `ynr query` use (FR-13). Only one process may open a DuckDB file,
-  so `ynr query` asks the running server, and reads the object store directly when none is
-  running. Adapters only provide file access, so a new adapter never needs its own queries.
+  so `ynr query` asks the running server, and when none is running reads the object store and the
+  unshipped spool itself (below). Adapters only provide file access, so a new adapter never needs
+  its own queries.
+
+**With no server, a query reads the spool too** (2026-12-23, ynr #217 and #223), so it answers
+with what was recorded since `ynr serve` last shipped:
+- The query reads the spool once, in Go, from the offsets in `positions.json`, before it lists the
+  store. It skips files last written before its window, and signals it does not read.
+- A store batch that names a file the query read, at or after the offset it read from, is ignored,
+  so a record counts once, even if `ynr serve` shipped it and never committed the position.
+- Records are stamped as `ynr serve` stamps them, except that the collector id, instance and
+  `received_at` stay empty: not shipped yet. A long window answered from rollups counts them as
+  received now. Run budgets, the hostile-input checks and the erasure list apply.
+- It is read only: no lock is taken and nothing is shipped, moved or deleted. The records are
+  written to a temporary folder only the user can read, and removed when the query ends.
+- This is the default. `--store` reads the store only. The slim build still refuses, and
+  `ynr central`, which shares no spool, answers from its store.
+
+A running `ynr serve` answers from its hot tier, which holds what it has shipped: a new line
+reaches it within the ship age (15 seconds by default).
+
+**The JSON answer is a contract, with a version.** A column or field may be added without raising
+it; removing or renaming one raises it.
 
 **Compaction supersedes, never rewrites.** Once an hour has closed, plus a grace for late uploads
 (10 minutes, default), the reader of a store compacts it: `ynr central` for a shared store, a
@@ -212,3 +233,5 @@ if versioning is on; a central role that reads everything and writes only `compa
 ## History
 
 - 2026-10-05: drafted.
+- 2026-12-23: a query with no server reads the unshipped spool beside the store, and the JSON
+  answer carries a version (ynr #223).

@@ -12,7 +12,7 @@ explanations. It is built from [`docs/`](docs) on `main`, so it shows the latest
 stamped batches to a store, by default a folder on this machine, and can also forward to an
 OTLP/HTTP endpoint such as a local Jaeger. `ynr relay` receives a vendor CLI's OTLP, such as
 Claude Code's, into a spool folder. The full build adds DuckDB: `ynr serve` keeps a hot tier,
-compacts the store and writes rollups, `ynr query` asks it (or reads the store directly), and
+compacts the store and writes rollups, `ynr query` asks it (or reads the store and the spool itself), and
 `--ui` serves a local dashboard. `ynr central` does the same over a shared S3 store, with
 compaction leases and a dashboard behind OpenID Connect sign-in. ynr learns the tools' telemetry
 registries, and `ynr conformance` checks a tool against the instrumentation contract.

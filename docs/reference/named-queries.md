@@ -1,7 +1,7 @@
 # Named queries
 
 The questions `ynr query` and the dashboard ask. Each is written once, in DuckDB SQL, over the
-store's records. They need the full build. The list below is the catalogue in
+records. They need the full build. The list below is the catalogue in
 `internal/query/query.go`.
 
 ```
@@ -31,6 +31,37 @@ lane id; `item` and `trace` ignore it. `--label key:value`, repeatable, keeps on
 `recent`, `items`, `item`, `cost`, `seats`, `subagents` and `accounts`, and `trace` ignores it. It travels to `ynr serve` and `ynr central`
 like `--lane`. `runs` and `cost` over more than 7 days read rollups, which keep no labels, so a label
 with such a window is refused; narrow the window.
+
+## What is read
+
+`ynr query` asks a running `ynr serve` or `ynr central`. When none answers, it reads the store
+itself and, beside it, what is still in the spool (`--spool`) and not yet shipped, so the answer
+does not stop at the last time `ynr serve` ran. A running `ynr serve` holds what it has shipped,
+so there a new line appears within 15 seconds.
+
+- The spool is only read. Nothing is locked, shipped, moved or deleted, and the next `ynr serve`
+  ships the records as usual.
+- A record is counted once, whether it is in the spool, the store or both.
+- Records from the spool are marked with their provenance as `ynr serve` would mark them. Their
+  collector id, instance and `received_at` are empty, meaning not shipped yet. A window answered
+  from [rollups](#long-windows) counts them as received now.
+- Run budgets, the checks on spool files and `--erase` apply.
+- `--store` reads that store only. If the spool cannot be read, `ynr query` warns and answers from
+  the store.
+
+Reading the spool takes longer than reading the store: the lines are read and then parsed on each
+query. Measured on
+2026-12-23 on a spool of 337 MB (18,000 files, about 70 MB a day), a day's window took 3 to 14
+seconds, on a busy machine: over the 2 seconds aimed for. Reading and stamping the lines took under
+a second; most of the rest is DuckDB parsing about 70 MB of JSON again on every query, which only a
+cache beside the spool would avoid.
+
+## JSON answers
+
+`--format json`, and the server's endpoint, answer with `version`, `query`, `since`, `until`,
+`columns` and `rows` (and `arg`, `lane` and `labels` where given). This is a contract, and
+`version` is 1. A new field or column does not change it. Removing or renaming a field or column
+raises it. Read rows by column name, not position.
 
 ## runs
 
@@ -235,6 +266,8 @@ with no key, such as a per-launch one, drops the id, so its records read `(none)
 `runs` and `cost` answer a window longer than 7 days from the daily and monthly rollups instead of
 from records, in whole days. The `median_s` column is then empty, because a median cannot be rolled
 up. The other queries always read records, `seats`, `subagents` and `accounts` among them.
+
+Records still in the spool, when no server answers, are added to today's.
 
 Rollups are written for a day after it has closed, so the open day, and a closed day whose rollup is
 not written yet (ynr serve was down), have none. For those days the query reads the records received

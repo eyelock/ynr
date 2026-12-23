@@ -102,11 +102,33 @@ func promotedSQL() string {
 // Run runs a named query over the store's batches received in the hours its window can touch,
 // reading them directly: what ynr query does when no ynr serve is answering.
 func Run(ctx context.Context, r store.Reader, q *Query, p Params) (*Result, error) {
+	return RunWith(ctx, r, nil, q, p)
+}
+
+// RunWith is Run with what the spool holds and nobody has shipped read beside the store: what ynr
+// query does when no ynr serve is answering. spool may be nil. It is read before the store is
+// listed, so a record shipped in between is in the answer once.
+func RunWith(ctx context.Context, r store.Reader, spool SpoolReader, q *Query, p Params) (*Result, error) {
 	if err := q.Check(p); err != nil {
 		return nil, err
 	}
-	if q.RollupSQL != "" && p.Until.Sub(p.Since) > LongRange {
-		return runRollups(ctx, r, q, p)
+	rollups := q.RollupSQL != "" && p.Until.Sub(p.Since) > LongRange
+	var unshipped Unshipped
+	if spool != nil {
+		since := p.Since
+		if rollups {
+			since = since.UTC().Truncate(24 * time.Hour) // rollups answer in whole days
+		}
+		u, done, err := spool(ctx, q.Signals, since)
+		if err != nil {
+			return nil, err
+		}
+		defer done()
+		unshipped = u
+		r = skipShipped{r, u.From}
+	}
+	if rollups {
+		return runRollups(ctx, r, unshipped, q, p)
 	}
 	read := ReadHours
 	if q.Indexed {
@@ -118,6 +140,9 @@ func Run(ctx context.Context, r store.Reader, q *Query, p Params) (*Result, erro
 	if err != nil {
 		return nil, err
 	}
+	for _, signal := range q.Signals {
+		files.Batches[signal] = append(files.Batches[signal], unshipped.Batches[signal]...)
+	}
 	db, err := sql.Open("duckdb", "")
 	if err != nil {
 		return nil, err
@@ -125,7 +150,13 @@ func Run(ctx context.Context, r store.Reader, q *Query, p Params) (*Result, erro
 	defer func() { _ = db.Close() }()
 	// One connection, so the macros and views exist for the query that follows.
 	db.SetMaxOpenConns(1)
-	setup := macroSQL() + batchSQL(files.Batches) + combinedSQL(files.Parts)
+	combined := combinedSQL(files.Parts)
+	if len(unshipped.Batches) > 0 {
+		// The spool's records are read once into tables, not again at every place a query names
+		// them, which keeps a day's answer quick.
+		combined = strings.ReplaceAll(combined, "CREATE OR REPLACE VIEW ", "CREATE OR REPLACE TABLE ")
+	}
+	setup := macroSQL() + batchSQL(files.Batches) + combined
 	if _, err := db.ExecContext(ctx, setup); err != nil {
 		return nil, fmt.Errorf("query: preparing the views: %w", err)
 	}

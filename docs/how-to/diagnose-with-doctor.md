@@ -20,7 +20,7 @@ warn  serve     no ynr serve holds the spool, so nothing is shipped
 ok    relay     no standing ynr relay writes into /Users/you/ynr-tutorial/state/ynr/spool/local
 ok    backlog   0 files, 0.0 MiB
 ok    store     file:///Users/you/ynr-tutorial/data/ynr/store (0 rollup files)
-warn  queries   no hot tier answering: ynr query reads the store directly, and needs the full build
+warn  queries   no hot tier answering: ynr query reads the store and the spool itself, and needs the full build
 ```
 
 The command exits 0 when every line is `ok` and 1 when any line is `warn` or `fail`. With `--format
@@ -40,7 +40,7 @@ your `ynr serve` uses.
 | `vendor` | No Claude Code attribute name outside the pinned list has reached the standing relay since it started, or no such relay has reported. | `warn`: the names are shown, names only. Each may carry content the strip list does not know to drop. See [Re-verify the Claude Code attribute list](re-verify-the-claude-code-attribute-list.md). |
 | `backlog` | No closed spool file has waited long to be shipped. | `warn`: a closed file has waited over 5 minutes. `ynr serve` ships a closed file at once, so it is not running or cannot reach its store. |
 | `store` | The store opens and lists. | `warn`: no store is set, so `ynr serve` ships only to an upstream. `fail`: the URL is invalid or the store cannot be listed, such as an S3 error or missing credentials. |
-| `queries` | A running `ynr serve` answers `ynr query` from its hot tier. | `warn`: nothing answers. `ynr query` then reads the store directly, which needs the full build. The slim build can never answer. |
+| `queries` | A running `ynr serve` answers `ynr query` from its hot tier. | `warn`: nothing answers. `ynr query` then reads the store and the spool itself, which needs the full build. The slim build can never answer. |
 
 ## After a fix
 

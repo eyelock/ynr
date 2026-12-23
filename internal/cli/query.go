@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -15,13 +16,14 @@ import (
 
 	"github.com/eyelock/ynr/internal/query"
 	"github.com/eyelock/ynr/internal/store"
+	"github.com/eyelock/ynr/internal/unshipped"
 )
 
 // now is the clock ynr query measures windows from, replaced in tests.
 var now = time.Now
 
-// queryCmd runs a named query (FR-13): it asks the running ynr serve, and reads the store's
-// batches directly when none answers (ADR-005).
+// queryCmd runs a named query (FR-13): it asks the running ynr serve, and when none answers reads
+// the store's batches and what is still in the spool itself (ADR-005).
 func queryCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
 		listQueries(stdout)
@@ -40,9 +42,9 @@ func queryCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		arg, rest = rest[0], rest[1:]
 	}
 	fs := flags("query "+name, stderr)
-	root := fs.String("spool", defaultRoot(), "the spool root of the ynr serve to ask (YNR_SPOOL_ROOT)")
+	root := fs.String("spool", defaultRoot(), "the spool root of the ynr serve to ask, and to read when none answers (YNR_SPOOL_ROOT)")
 	socketFlag := fs.String("socket", env("YNR_CENTRAL_SOCKET", ""), "the Unix socket of the ynr central to ask (YNR_CENTRAL_SOCKET)")
-	storeURL := fs.String("store", envOr("YNR_STORE", defaultStore()), "read this store directly, such as file:///path, instead of asking ynr serve (YNR_STORE)")
+	storeURL := fs.String("store", envOr("YNR_STORE", defaultStore()), "read only this store, such as file:///path, instead of asking ynr serve or reading the spool (YNR_STORE)")
 	since := fs.String("since", "", "start of the window: a duration back from now (24h, 7d) or a time (RFC 3339); default "+days(q.Since))
 	until := fs.String("until", "", "end of the window, the same way; default now")
 	lane := fs.String("lane", "", "only this lane's records, where the query takes one")
@@ -110,7 +112,13 @@ func queryCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		_, _ = fmt.Fprintf(stderr, "ynr: %v\n", err)
 		return ExitConfig
 	}
-	res, err := query.Run(ctx, r, q, p)
+	// Nothing is shipping, so what tools wrote since is only in the spool. --store names a store
+	// to read by itself.
+	var spooled query.SpoolReader
+	if !direct && *root != "" {
+		spooled = spoolReader(*root, stderr)
+	}
+	res, err := query.RunWith(ctx, r, spooled, q, p)
 	if errors.Is(err, query.ErrSlim) {
 		_, _ = fmt.Fprintf(stderr, "ynr: %v; this is the slim build, and no full ynr serve is answering\n", err)
 		return ExitConfig
@@ -120,6 +128,29 @@ func queryCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		return ExitAdapter
 	}
 	return write(stdout, stderr, *format, q, p, res)
+}
+
+// spoolReader reads the spool's unshipped records into a temporary folder. A spool it cannot read
+// is a warning, and the store answers alone.
+func spoolReader(root string, stderr io.Writer) query.SpoolReader {
+	return func(ctx context.Context, signals []string, since time.Time) (query.Unshipped, func(), error) {
+		none := query.Unshipped{}
+		dir, err := os.MkdirTemp("", "ynr-query-")
+		if err == nil {
+			var u query.Unshipped
+			// An hour before the window covers clock skew, as it does for the store (query.Hours).
+			if u, err = unshipped.Read(ctx, root, dir, signals, since.Add(-time.Hour)); err == nil {
+				u.Received = now()
+				return u, func() { _ = os.RemoveAll(dir) }, nil
+			}
+			_ = os.RemoveAll(dir)
+		}
+		if ctx.Err() != nil {
+			return none, nil, ctx.Err()
+		}
+		_, _ = fmt.Fprintf(stderr, "ynr: warning: answering without what is still in the spool: %v\n", err)
+		return none, func() {}, nil
+	}
 }
 
 // querySockets are the sockets ynr query asks, in order. An explicit --socket is the only one.
