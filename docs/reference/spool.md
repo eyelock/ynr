@@ -37,7 +37,7 @@ directory, is ignored and counted.
 | File | Holds |
 |---|---|
 | `serve.lock` | The pid and start time of the `ynr serve` that holds the spool. `ynr info` and `ynr doctor` read it. |
-| `positions.json` | How far each spool file has been committed, by the file's device and inode, so a rename does not lose the position. A damaged file means re-reading from the start. |
+| `positions.json` | How far each spool file has been committed, by its writer folder, its name without `.open.jsonl` or `.jsonl`, and its inode. A position survives the rename on close and a change of the volume's device number, which macOS can make at a reboot. A replaced file is read from the start. A damaged `positions.json` means re-reading from the start. |
 | `hot.duckdb`, `hot.duckdb.wal` | The hot tier's database (full build). A cache. |
 | `serve.sock` | The Unix socket that answers `ynr query` (full build). Under the temporary directory instead when the path is too long. |
 
