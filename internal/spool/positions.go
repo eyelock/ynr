@@ -3,12 +3,15 @@ package spool
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 )
 
-// positions records how far each spool file has been committed, by file identity, in the
-// spool's state folder, which only ynr writes.
+// positions records how far each spool file has been committed, in the spool's state folder,
+// which only ynr writes. A key is made by positionKey.
 type positions struct {
 	path  string
 	Files map[string]int64 `json:"files"`
@@ -48,6 +51,39 @@ func (p *positions) save() error {
 		return err
 	}
 	return os.Rename(tmp, p.path)
+}
+
+// positionKey names a file's position by its source, which survives the rename on close, and
+// its inode, which tells a replaced file from the one that was read. It leaves the device number
+// out, which a reboot can change.
+func positionKey(source string, id identity) string { return fmt.Sprintf("%s:%d", source, id.Ino) }
+
+// lookup returns a file's committed offset. A positions.json written by an earlier ynr keys a
+// file by "<device>:<inode>"; such an entry is used if the file is at least as long as its
+// offset, whatever the device. Where several devices have the inode, the file's current device
+// wins, and otherwise the smallest offset, so lines are read again rather than skipped.
+func (p *positions) lookup(key string, id identity, size int64) (int64, bool) {
+	if off, ok := p.Files[key]; ok {
+		return off, true
+	}
+	if off, ok := p.Files[fmt.Sprintf("%d:%d", id.Dev, id.Ino)]; ok {
+		return off, true
+	}
+	var best int64
+	found := false
+	for k, off := range p.Files {
+		dev, ino, ok := strings.Cut(k, ":")
+		if !ok || ino != strconv.FormatUint(id.Ino, 10) || off > size {
+			continue
+		}
+		if _, err := strconv.ParseUint(dev, 10, 64); err != nil {
+			continue
+		}
+		if !found || off < best {
+			best, found = off, true
+		}
+	}
+	return best, found
 }
 
 // prune forgets files that no longer exist.

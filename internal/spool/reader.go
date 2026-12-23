@@ -73,6 +73,11 @@ type Reader struct {
 	// A follower (NewFollower) only watches: it keeps positions in memory, never deletes, and
 	// on its first poll starts at the end of each file unless fromStart.
 	follow, fromStart, primed bool
+	// A snapshot (NewSnapshot) is a follower that reads once. It skips files last written before
+	// notBefore, keeps to the runs' budgets, and tells taken where it started in each file it read.
+	snapshot  bool
+	notBefore time.Time
+	taken     func(source string, from int64)
 }
 
 // NewFollower opens a spool root to watch, for ynr tail: the same hostile-input rules as the
@@ -88,6 +93,26 @@ func NewFollower(root string, maxLine int, fromStart bool) (*Reader, error) {
 	}
 	return &Reader{Root: root, MaxLine: maxLine, Counters: &Counters{}, pos: &positions{Files: map[string]int64{}},
 		pending: map[string]time.Time{}, now: time.Now, follow: true, fromStart: fromStart}, nil
+}
+
+// NewSnapshot opens a spool root to read once what ynr serve has not shipped yet, for a query made
+// without it. Like a follower it commits and deletes nothing. It starts each file where the
+// shipping reader last committed, and skips a file last written before notBefore. RunUser and
+// RunBudget apply as they do to the shipping reader. taken is told each file it took lines from,
+// by its Source name, and the offset it started at.
+func NewSnapshot(root string, maxLine int, notBefore time.Time, taken func(source string, from int64)) (*Reader, error) {
+	r, err := NewFollower(root, maxLine, true)
+	if err != nil {
+		return nil, err
+	}
+	pos, err := loadPositions(root)
+	if err != nil {
+		return nil, err
+	}
+	pos.path = "" // never saved
+	r.pos, r.snapshot, r.notBefore, r.taken = pos, true, notBefore, taken
+	r.used, r.over = map[string]int64{}, map[string]bool{}
+	return r, nil
 }
 
 // Init creates a spool root with its state folder and the laptop's local writer folder.
@@ -120,7 +145,7 @@ func NewReader(root string, maxLine int) (*Reader, error) {
 // is committed only after h has accepted its lines, and a closed file is deleted only once
 // everything in it is committed, so a crash re-reads rather than loses (shipping is at least
 // once, ADR-004).
-func (r *Reader) Poll(ctx context.Context, h Handler) error {
+func (r *Reader) Poll(ctx context.Context, h Handler) (err error) {
 	writers, err := Writers(r.Root, r.Counters)
 	if err != nil {
 		return err
@@ -128,10 +153,13 @@ func (r *Reader) Poll(ctx context.Context, h Handler) error {
 	seen := map[string]bool{}
 	defer func() {
 		r.primed = true
-		r.pos.prune(seen)
-		for k := range r.pending {
-			if !seen[k] {
-				delete(r.pending, k)
+		// A poll that stopped early has not seen every file, so it forgets none.
+		if err == nil {
+			r.pos.prune(seen)
+			for k := range r.pending {
+				if !seen[k] {
+					delete(r.pending, k)
+				}
 			}
 		}
 		_ = r.pos.save()
@@ -185,6 +213,11 @@ func (r *Reader) pollWriter(ctx context.Context, w Writer, h Handler, seen map[s
 			r.Counters.Rejected.Add(1)
 			continue
 		}
+		if r.snapshot {
+			if fi, err := e.Info(); err == nil && fi.ModTime().Before(r.notBefore) {
+				continue
+			}
+		}
 		names = append(names, n)
 	}
 	sort.Strings(names)
@@ -206,7 +239,7 @@ func (r *Reader) OverBudget(w Writer) bool { return r.over[w.Rel] }
 // budgetLeft returns how many more bytes may be read from a run's folder, and whether a budget
 // applies.
 func (r *Reader) budgetLeft(w Writer) (int64, bool) {
-	if r.RunBudget == nil || w.Class != Run || r.follow {
+	if r.RunBudget == nil || w.Class != Run || (r.follow && !r.snapshot) {
 		return 0, false
 	}
 	return max(r.RunBudget(w)-r.used[w.Rel], 0), true
@@ -227,14 +260,18 @@ func (r *Reader) pollFile(w Writer, path string, owners []uint32, dev uint64, h 
 			return nil
 		}
 		if errors.Is(err, os.ErrNotExist) {
+			// Closed since it was listed: a snapshot has no next poll to find it in.
+			if name, open := strings.CutSuffix(path, OpenSuffix); open && r.snapshot {
+				return r.pollFile(w, name+ClosedSuffix, owners, dev, h, seen)
+			}
 			return nil
 		}
 		return err
 	}
 	defer func() { _ = f.Close() }()
-	key := id.String()
+	key := positionKey(Source(w, path), id)
 	seen[key] = true
-	offset, known := r.pos.Files[key]
+	offset, known := r.pos.lookup(key, id, size)
 	if r.follow && !known && !r.primed && !r.fromStart {
 		offset = size // a follower starts at the end of what was there before it
 	}
@@ -242,6 +279,9 @@ func (r *Reader) pollFile(w Writer, path string, owners []uint32, dev uint64, h 
 		offset = 0 // replaced or truncated: start again
 	}
 	closed := !strings.HasSuffix(path, OpenSuffix)
+	if known {
+		r.pos.Files[key] = offset // an entry under an earlier key moves to this one
+	}
 	if r.Ship != nil && !r.due(key, size-offset, closed) {
 		return nil
 	}
@@ -255,7 +295,10 @@ func (r *Reader) pollFile(w Writer, path string, owners []uint32, dev uint64, h 
 		r.cutOff(w)
 	}
 	consumed, handErr := r.readLines(w, bufio.NewReaderSize(io.LimitReader(f, limit), 64<<10), h)
-	if w.Class == Run && !r.follow {
+	if r.snapshot && consumed > 0 {
+		r.taken(Source(w, path), offset)
+	}
+	if w.Class == Run && (!r.follow || r.snapshot) {
 		r.used[w.Rel] += consumed
 	}
 	if r.Ship != nil && consumed > 0 {

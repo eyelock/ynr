@@ -17,11 +17,19 @@ CREATE MACRO attr(l, key) AS list_filter(l, lambda a: a.k = key)[1].v;
 -- An attribute from the resource, where ynr stamps what a run's manifest says, else the record.
 CREATE MACRO pick(res, att, key) AS coalesce(attr(res, key), attr(att, key));
 
--- A resource's attributes as a record's identity counts them: without what ynr stamps anew each time
--- it reads a line, so a line shipped twice is one record. The received time always differs, and the
--- provenance warning can, because a run folder's budget restarts with ynr serve.
+-- A resource's attributes as a record's identity counts them: without what can differ between two
+-- reads of one line, so the line is one record wherever it is read. The received time differs each
+-- time ynr serve ships it, the provenance warning can, because a run folder's budget restarts with
+-- ynr serve, and a query reading the spool has no received time or collector to stamp. Sorted,
+-- because stamping and removing attributes can leave them in another order.
 CREATE MACRO identity_attrs(l) AS
-  list_filter(l, lambda a: a.key NOT IN ('ynr.received_at', 'ynr.provenance.warning'));
+  list_sort(list_filter(l, lambda a: a.key NOT IN
+    ('ynr.received_at', 'ynr.provenance.warning', 'ynr.collector.id', 'ynr.collector.instance')));
+
+-- The session a record belongs to: its own ynh.session.id before its resource's. A session launched
+-- from inside another inherits that one's OTEL_RESOURCE_ATTRIBUTES, and the launching session's
+-- relay stamps them too, so the resource of its ynh.session records names the session that launched it.
+CREATE MACRO session_of(res, att) AS coalesce(attr(att, 'ynh.session.id'), attr(res, 'ynh.session.id'));
 
 -- OTLP JSON writes 64-bit integers as strings and enums as numbers, and readers accept either.
 CREATE MACRO otel_text(j) AS trim(j::VARCHAR, '"');

@@ -32,8 +32,9 @@ readers treat them as one.
 
 A named query over batches not yet compacted keeps one copy of a record: a span by its trace id and
 span id, and a log record or metric point by a hash of its content and its resource's attributes.
-The hash leaves out `ynr.received_at` and `ynr.provenance.warning`: ynr stamps them when it reads a
-line, so the two copies of a line can differ in them. Compaction removes duplicates the same way. So
+The hash leaves out `ynr.received_at`, `ynr.provenance.warning`, `ynr.collector.id` and
+`ynr.collector.instance`: ynr stamps them when it reads a line, and a query reading the spool has no
+received time or collector to stamp, so two copies of a line can differ in them. Compaction removes duplicates the same way. So
 the counts and costs in the dashboard are not doubled by a re-shipped batch, or by a retried
 request.
 

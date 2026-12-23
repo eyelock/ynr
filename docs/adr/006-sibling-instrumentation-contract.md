@@ -63,6 +63,10 @@ tool.
     `ynr conformance` checks this: rule 10's scrub check sends a fixture of vendor records carrying
     these keys through the relay and fails if any reaches the spool raw.
 
+    - **OpenCode is held to an allow-list** (amended 2026-12-22). Nearly all it sends holds paths
+      under the home folder, and one log record holds the command line, prompt included, so a strip
+      list cannot cover it. `ynr relay` keeps only the model call's span, with the listed
+      attributes, and drops its logs and metrics ([CLI reference](../reference/cli.md#ynr-relay)).
     - **Tool details only behind the strip list.** A vendor's tool-detail option (Claude Code's
       `OTEL_LOG_TOOL_DETAILS`) may be on only when its telemetry reaches the spool through
       `ynr relay`, never straight to a spool or a backend. It logs what a tool was asked to do, so
@@ -229,3 +233,6 @@ tool.
   (`user_prompt`, `prompt_text`, `prompt`, `response`, `llm_request.context`, `full_command`,
   `bash_argv0`, `gen_ai.tool.definitions`), so they are on the list and stripped. The probe is not yet
   re-run at 2.1.347; it needs a human's approval, and the item stays open in ynr #162.
+- 2026-12-22: rule 10 holds OpenCode to an allow-list: the relay keeps the model call's span only and
+  drops its logs and metrics
+  ([ynr #214](https://github.com/eyelock/ynr/issues/214)).

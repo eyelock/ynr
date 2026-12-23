@@ -97,8 +97,8 @@ ynr serve still ships everything.
 
 ynr telemetry registry prints the names ynr itself writes, as every YN tool prints its own.
 
-ynr query with no name lists the named queries. It reads the store directly and needs the full
-build, which includes DuckDB.
+ynr query with no name lists the named queries. With no server to ask, it reads the store and the
+spool itself, which needs the full build: it includes DuckDB.
 
 ynr serve ships to a store, by default a folder on this machine, and optionally also forwards to
 an OTLP/HTTP endpoint. --store "" ships only to the upstream. In the full build it also keeps the
@@ -511,6 +511,9 @@ func relayCmd(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 	s := r.Stats()
 	_, _ = fmt.Fprintf(stderr, "ynr relay: %d accepted; refused %d too large, %d busy, %d rate limited, %d malformed; %d attributes stripped; %d records dropped by the spool\n",
 		s.Accepted, s.TooLarge, s.Busy, s.Limited, s.Malformed, s.Stripped, s.Spool.Dropped)
+	if s.OpenCodeDropped > 0 {
+		_, _ = fmt.Fprintf(stderr, "ynr relay: %d OpenCode spans, log records and data points kept out by its allow-list\n", s.OpenCodeDropped)
+	}
 	if len(s.Unknown) > 0 {
 		_, _ = fmt.Fprintf(stderr, "ynr relay: %d Claude Code attribute names not on the %s list: %s\n",
 			len(s.Unknown), relay.ClaudeCodePin, strings.Join(relay.UnknownNames(s.Unknown), ", "))
