@@ -126,3 +126,34 @@ func TestCostReadsOpenCodeCacheTokens(t *testing.T) {
 		t.Fatalf("cost = %v\nwant %v", got, want)
 	}
 }
+
+// TestLongCostSaysVendorSpendIsLeftOut: ynr #241. The rollups count ynh.run spans only, so a window
+// over 7 days holding Claude Code and OpenCode model calls has no rows for them, and says why.
+func TestLongCostSaysVendorSpendIsLeftOut(t *testing.T) {
+	r := openStore(t)
+	d := now.Add(-time.Hour)
+	ship(t, r, store.Traces, d, "local.a", traceLine(t,
+		span{trace: traceA, id: "1111111111111111", name: "claude_code.llm_request", start: d, dur: time.Second,
+			res:   map[string]any{"service.name": "claude-code", "ynh.session.id": "a"},
+			attrs: map[string]any{"model": "m1", "cost_usd": 0.7}},
+		span{trace: traceA, id: "2222222222222222", name: "SessionStep.attempt", start: d, dur: time.Second,
+			res:   map[string]any{"service.name": "opencode", "ynh.session.id": "b"},
+			attrs: map[string]any{"gen_ai.request.model": "m2", "opencode.usage.cost_usd": 0.5}}))
+
+	short := run(t, r, "cost", Params{})
+	if len(short.Rows) != 2 || short.Note != "" {
+		t.Fatalf("default window: %v, note %q", rows(short), short.Note)
+	}
+	long := run(t, r, "cost", Params{Since: now.Add(-10 * 24 * time.Hour), Until: now})
+	q, _ := Lookup("cost")
+	if len(long.Rows) != 0 || long.Note != q.RollupNote || long.Note == "" {
+		t.Fatalf("10 days: %v, note %q", rows(long), long.Note)
+	}
+	var b bytes.Buffer
+	if err := EncodeJSON(&b, q, Params{}, long); err != nil {
+		t.Fatal(err)
+	}
+	if _, back, err := DecodeJSON(&b); err != nil || back.Note != long.Note {
+		t.Fatalf("note through JSON: %v", err)
+	}
+}

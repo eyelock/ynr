@@ -113,6 +113,7 @@ func column(res *query.Result, name string) int {
 // model, and the latest runs.
 type Lanes struct {
 	Since     string
+	CostNote  string
 	Lanes     []Lane
 	RunsChart string
 	CostChart string
@@ -129,7 +130,7 @@ type Lane struct {
 }
 
 func buildLanes(since string, runs, cost, recent *query.Result) Lanes {
-	p := Lanes{Since: since, Cost: table(cost), Recent: table(recent)}
+	p := Lanes{Since: since, Cost: table(cost), CostNote: cost.Note, Recent: table(recent)}
 	li, oi, ri, ci, mi, la := column(runs, "lane"), column(runs, "outcome"), column(runs, "runs"),
 		column(runs, "cost_usd"), column(runs, "median_s"), column(runs, "last")
 	byLane := map[string]*Lane{}

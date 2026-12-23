@@ -323,6 +323,7 @@ CREATE TABLE open_metrics AS SELECT %s WHERE false;`, runRollupCols, metricRollu
 	out, err := runOn(ctx, db, &rq, p)
 	if out != nil {
 		out.Files, out.FromRollups, out.FromRecords = res.Files+len(runs)+len(metrics), true, res.FromRecords
+		out.Note = q.RollupNote
 	}
 	return out, err
 }

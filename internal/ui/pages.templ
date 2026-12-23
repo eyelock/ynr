@@ -111,6 +111,9 @@ templ lanesPage(p Lanes) {
 			<h1>Lanes</h1>
 			@windowPicker("/", p.Since, nil)
 		</div>
+		if p.CostNote != "" {
+			<p class="muted">Note: { p.CostNote }.</p>
+		}
 		if len(p.Lanes) == 0 {
 			<p class="empty">No runs in the last { p.Since }. Runs appear here once ynh agent run reports through ynr.</p>
 		} else {

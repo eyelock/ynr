@@ -39,6 +39,8 @@ type Query struct {
 	// views run_rollups and metric_rollups, in whole days. Days with no rollup yet are in the
 	// views too, computed from their records.
 	RollupSQL string
+	// RollupNote is the Note of an answer read from the rollups.
+	RollupNote string
 	// SQL is DuckDB SQL over spans, logs and metric_points (batches.sql), with the
 	// named parameters $since and $until (timestamps), $arg, $lane and $labels (text; match $labels with labels_match).
 	SQL string
@@ -64,6 +66,8 @@ type Result struct {
 	// holds days with no rollup yet (the open day, a closed day not rolled up), read from their
 	// records and counted whole, as a rollup counts them.
 	FromRollups, FromRecords bool
+	// Note says what the answer leaves out, or is empty.
+	Note string
 }
 
 // LongRange is the longest window a query with rollups answers from records; longer windows
@@ -259,6 +263,8 @@ ORDER BY tree.path, t.span_id`,
 		Since:   7 * 24 * time.Hour,
 		Signals: []string{store.Traces, store.Logs},
 		SQL:     costSQL,
+		RollupNote: "over more than 7 days, cost counts only what ynh.run spans reported: spend that only vendor " +
+			"model-call spans report (Claude Code, OpenCode) is left out; ask for 7 days or less to count it",
 		RollupSQL: `
 SELECT '(all seats)' AS seat, coalesce(model, '(unknown)') AS model, sum(runs) AS runs, round(sum(cost_usd), 4) AS cost_usd,
        sum(input_tokens) AS input_tokens, sum(output_tokens) AS output_tokens,

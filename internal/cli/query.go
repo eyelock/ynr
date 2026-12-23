@@ -196,6 +196,9 @@ func write(stdout, stderr io.Writer, format string, q *query.Query, p query.Para
 		return ExitOK
 	}
 	writeTable(stdout, res)
+	if res.Note != "" {
+		_, _ = fmt.Fprintf(stderr, "ynr: note: %s\n", res.Note)
+	}
 	return ExitOK
 }
 

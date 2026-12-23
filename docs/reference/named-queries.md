@@ -61,7 +61,7 @@ cache beside the spool would avoid.
 ## JSON answers
 
 `--format json`, and the server's endpoint, answer with `version`, `query`, `since`, `until`,
-`columns` and `rows` (and `arg`, `lane` and `labels` where given). This is a contract, and
+`columns` and `rows` (and `arg`, `lane`, `labels` and `note` where given). This is a contract, and
 `version` is 1. A new field or column does not change it. Removing or renaming a field or column
 raises it. Read rows by column name, not position.
 
@@ -203,6 +203,12 @@ run is not counted twice; a run with no vendor span counts what its `ynh.run` sp
 | `cache_creation_tokens` | The summed `gen_ai.usage.cache_write.input_tokens` (or `gen_ai.usage.cache_creation.input_tokens`, or `cache_creation_tokens`). Empty on the rollups. |
 
 Ordered by cost, highest first.
+
+Over more than 7 days, `cost` reads the [rollups](#long-windows), which count `ynh.run` spans only.
+Spend that only vendor model-call spans report is left out, so a longer window can show less than a
+shorter one, or no rows. A run counts what its `ynh.run` span reported. The answer says so: a `note`
+on standard error with the text format, `note` in the JSON, and a line on the dashboard. To count
+vendor spend, ask for 7 days or less.
 
 OpenCode 2.5.1's session-title model call makes no `SessionStep.attempt` span, so its tokens and cost
 are missing. An attempt that failed has a span with no usage, which adds nothing.
@@ -379,7 +385,8 @@ with no key, such as a per-launch one, drops the id, so its records read `(none)
 
 `runs` and `cost` answer a window longer than 7 days from the daily and monthly rollups instead of
 from records, in whole days. The `median_s` column is then empty, because a median cannot be rolled
-up. The other queries always read records, `seats`, `subagents` and `accounts` among them.
+up. `cost` also leaves out spend that only vendor model-call spans report ([cost](#cost)). The other
+queries always read records, `seats`, `subagents` and `accounts` among them.
 
 Records still in the spool, when no server answers, are added to today's.
 
