@@ -387,6 +387,7 @@ log record is not a label. A key set twice keeps its first value. The grammar of
 [ADR-006](../adr/006-sibling-instrumentation-contract.md) rule 10.
 
 A span's `cost_usd` is `ynh.run.cost_usd`. A record is kept once: a span by its trace id and span id,
-and a log record or metric point by a hash of its content and resource, so a batch shipped twice is
-not counted twice. A handle on the erasure list reads as `(erased)` wherever it is the value of a `user.name`
+and a log record or metric point by a hash of its content and its resource's attributes, apart from
+`ynr.received_at`, `ynr.provenance.warning`, `ynr.collector.id` and `ynr.collector.instance`, so a
+batch shipped twice, or a record both in the store and in the spool, is not counted twice. A handle on the erasure list reads as `(erased)` wherever it is the value of a `user.name`
 attribute, `actor` included.

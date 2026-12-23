@@ -16,6 +16,7 @@ import (
 	"go.opentelemetry.io/collector/receiver/receivertest"
 
 	"github.com/eyelock/ynr/internal/collector/spoolreceiver"
+	"github.com/eyelock/ynr/internal/query"
 	"github.com/eyelock/ynr/internal/spool"
 	"github.com/eyelock/ynr/internal/store"
 )
@@ -145,6 +146,30 @@ func TestQueryCountsAPartlyShippedFileOnce(t *testing.T) {
 	}
 	if got := answers(t, root); got != want {
 		t.Fatalf("position lost:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// TestQueryCountsACompactedRecordStillInTheSpoolOnce: a compacted part no longer says which file
+// its records came from, so a record it shares with the spool is matched by its identity, though the
+// spool's copy has no collector id or received time.
+func TestQueryCountsACompactedRecordStillInTheSpoolOnce(t *testing.T) {
+	root, storeURL, path := spoolQuery(t)
+	appendLines(t, path, aRun("0000000000000001"), fresh(aPoint))
+	want := answers(t, root)
+	ship(t, root, storeURL)
+	r, err := store.OpenReader(storeURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	later := time.Now().Add(2 * time.Hour)
+	if n, err := query.Compact(context.Background(), r, query.Compaction{Grace: time.Minute, Keep: 24 * time.Hour, Lookback: 24 * time.Hour}, later); err != nil || n == 0 {
+		t.Fatalf("compacted %d, %v", n, err)
+	}
+	if err := os.Remove(filepath.Join(root, spool.StateDir, "positions.json")); err != nil {
+		t.Fatal(err)
+	}
+	if got := answers(t, root); got != want {
+		t.Fatalf("compacted and still in the spool:\n%s\nwant:\n%s", got, want)
 	}
 }
 
