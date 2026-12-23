@@ -184,7 +184,8 @@ One trace's spans as a tree. The argument is the trace id, in any case.
 What runs cost and the tokens they used, by seat and model, as the runners reported them: ynr never
 prices tokens.
 
-A run is one `ynh.session.id`, one launch. The vendor's own `claude_code.llm_request` spans carry
+A run is one `ynh.session.id`, one launch. The vendor's own model-call spans (Claude Code's
+`claude_code.llm_request`, OpenCode's `SessionStep.attempt` with `service.name` `opencode`) carry
 that id and are summed into their run by it (a span with no session id is joined by its trace id
 instead). A run with vendor spans counts what they report, and its `ynh.run` span is left out so the
 run is not counted twice; a run with no vendor span counts what its `ynh.run` span reported. A
@@ -195,13 +196,18 @@ run is not counted twice; a run with no vendor span counts what its `ynh.run` sp
 | `seat` | The seat the run's `ynh.session` record names, else `(unknown)`. A window long enough to read the rollups keeps no seat and shows `(all seats)`. |
 | `model` | `gen_ai.response.model`, else `model`, else the span's model, else `(unknown)`. |
 | `runs` | How many runs (distinct session ids). |
-| `cost_usd` | The summed `cost_usd` of the vendor spans, or of the `ynh.run` span for a run with none. |
+| `cost_usd` | The summed `cost_usd` (OpenCode's `opencode.usage.cost_usd`) of the vendor spans, or of the `ynh.run` span for a run with none. |
 | `input_tokens` | The summed `gen_ai.usage.input_tokens` (or `input_tokens`). |
 | `output_tokens` | The summed `gen_ai.usage.output_tokens` (or `output_tokens`). |
 | `cache_read_tokens` | The summed `gen_ai.usage.cache_read.input_tokens` (or `cache_read_tokens`). Empty on the rollups. |
-| `cache_creation_tokens` | The summed `gen_ai.usage.cache_write.input_tokens` (or `cache_creation_tokens`). Empty on the rollups. |
+| `cache_creation_tokens` | The summed `gen_ai.usage.cache_write.input_tokens` (or `gen_ai.usage.cache_creation.input_tokens`, or `cache_creation_tokens`). Empty on the rollups. |
 
 Ordered by cost, highest first.
+
+OpenCode 2.5.1's session-title model call makes no `SessionStep.attempt` span, so its tokens and cost
+are missing. An attempt that failed has a span with no usage, which adds nothing.
+Its `input_tokens` include its cache reads, so `input_tokens` and `cache_read_tokens` overlap for
+OpenCode.
 
 ## sessions
 
