@@ -162,8 +162,8 @@ func checkRelay(root string) check {
 }
 
 // checkVendorAttrs reports the Claude Code attribute names the standing relay received that are
-// not on the list pinned in the repository: the strip list fails open, so a new name may carry
-// something it does not know to drop. Names only, never values. The record covers the relay's
+// not on the list pinned in the repository. The relay dropped them, so a new name is missing from
+// the spool until someone reads it and adds it to the list. Names only, never values. The record covers the relay's
 // current run, so it clears when the relay restarts.
 func checkVendorAttrs(root string) check {
 	a, err := spool.ReadRelayAttrs(filepath.Join(root, spool.LocalDir))
@@ -181,7 +181,7 @@ func checkVendorAttrs(root string) check {
 	for _, n := range a.Unknown {
 		total += n
 	}
-	return check{"vendor", statusWarn, fmt.Sprintf("%d %s attribute names are not on the %s list (%d received since %s, names only): %s; check whether each carries content, then re-run the probe and add it to the list or to the strip list",
+	return check{"vendor", statusWarn, fmt.Sprintf("%d %s attribute names are not on the %s list, so the relay dropped them (%d received since %s, names only): %s; check whether each carries content, then re-run the probe and add it to the list or to the strip list",
 		len(names), a.Vendor, a.Version, total, a.Since.Format(time.RFC3339), strings.Join(names, ", "))}
 }
 

@@ -39,6 +39,9 @@ var scrubDropped = []string{
 // the raw value must not.
 var scrubAccountIDs = []string{"user.id", "user.account_uuid", "user.account_id", "organization.id"}
 
+// claudeScopeName is the instrumentation scope of the fixture's Claude Code records.
+const claudeScopeName = "com.anthropic.claude_code.conformance"
+
 // RelayStarter starts the relay under test writing into dir, and returns its OTLP/HTTP endpoint
 // and a function that stops it after a final flush. The default is ynr's own relay.
 type RelayStarter func(dir string) (endpoint string, stop func() error, err error)
@@ -82,6 +85,9 @@ type scrubFixture struct {
 	metrics []byte
 	logs    []byte
 	raw     map[string]string
+	// unverified and failure are what only a Claude Code record carries: an attribute name that is
+	// not verified, and a raw error string. verified is one that must arrive.
+	unverified, failure, verified string
 }
 
 func newScrubFixture() (*scrubFixture, error) {
@@ -90,7 +96,12 @@ func newScrubFixture() (*scrubFixture, error) {
 		return nil, err
 	}
 	tag := fmt.Sprintf("%x", b)
-	f := &scrubFixture{raw: map[string]string{}}
+	f := &scrubFixture{
+		raw:        map[string]string{},
+		unverified: "unverified-" + tag,
+		failure:    "command failed: cat /etc/" + tag,
+		verified:   "verified-" + tag,
+	}
 	for _, k := range scrubAccountIDs {
 		f.raw[k] = "scrub-" + tag + "-" + strings.NewReplacer(".", "-", "_", "-").Replace(k)
 	}
@@ -105,6 +116,12 @@ func newScrubFixture() (*scrubFixture, error) {
 		}
 		m.PutStr("tool_name", "Bash") // not scrubbed: proves the fixture reached the spool
 	}
+	claude := func(m pcommon.Map) {
+		leaky(m)
+		m.PutStr("ynr_unverified_attribute", f.unverified)
+		m.PutStr("error", f.failure)
+		m.PutStr("tool_use_id", f.verified)
+	}
 	td := ptrace.NewTraces()
 	rs := td.ResourceSpans().AppendEmpty()
 	leaky(rs.Resource().Attributes())
@@ -116,6 +133,16 @@ func newScrubFixture() (*scrubFixture, error) {
 	sp.SetSpanID([8]byte{2})
 	leaky(sp.Attributes())
 	leaky(sp.Events().AppendEmpty().Attributes())
+	cs := rs.ScopeSpans().AppendEmpty()
+	cs.Scope().SetName(claudeScopeName)
+	csp := cs.Spans().AppendEmpty()
+	csp.SetName("claude_code.tool.execution")
+	csp.SetTraceID([16]byte{1})
+	csp.SetSpanID([8]byte{3})
+	csp.Status().SetCode(ptrace.StatusCodeError)
+	csp.Status().SetMessage(f.failure)
+	claude(csp.Attributes())
+	claude(csp.Events().AppendEmpty().Attributes())
 	var err error
 	if f.traces, err = ptraceotlp.NewExportRequestFromTraces(td).MarshalProto(); err != nil {
 		return nil, err
@@ -127,6 +154,11 @@ func newScrubFixture() (*scrubFixture, error) {
 	m := rm.ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
 	m.SetName("vendor.tokens")
 	leaky(m.SetEmptySum().DataPoints().AppendEmpty().Attributes())
+	cm := rm.ScopeMetrics().AppendEmpty()
+	cm.Scope().SetName(claudeScopeName)
+	c := cm.Metrics().AppendEmpty()
+	c.SetName("claude_code.token.usage")
+	claude(c.SetEmptySum().DataPoints().AppendEmpty().Attributes())
 	if f.metrics, err = pmetricotlp.NewExportRequestFromMetrics(md).MarshalProto(); err != nil {
 		return nil, err
 	}
@@ -137,6 +169,11 @@ func newScrubFixture() (*scrubFixture, error) {
 	lr := rl.ScopeLogs().AppendEmpty().LogRecords().AppendEmpty()
 	lr.SetEventName("vendor.tool_result")
 	leaky(lr.Attributes())
+	cl := rl.ScopeLogs().AppendEmpty()
+	cl.Scope().SetName(claudeScopeName)
+	clr := cl.LogRecords().AppendEmpty()
+	clr.SetEventName("claude_code.tool_result")
+	claude(clr.Attributes())
 	if f.logs, err = plogotlp.NewExportRequestFromLogs(ld).MarshalProto(); err != nil {
 		return nil, err
 	}
@@ -164,12 +201,21 @@ func (f *scrubFixture) send(ctx context.Context, endpoint string) error {
 	return nil
 }
 
-// leaks lists what the spool lines hold that the relay should have removed: a dropped key, or an
-// account id's raw value. It also reports a fixture that never arrived, so an empty spool is not a pass.
+// leaks lists what the spool lines hold that the relay should have removed: a dropped key, an
+// account id's raw value, or a Claude Code record's unverified attribute or raw error string. It also reports a fixture that never arrived, so an empty spool is not a pass.
 func (f *scrubFixture) leaks(lines [][]byte) []string {
 	var out []string
-	arrived := 0
+	arrived, claude := 0, 0
 	for i, l := range lines {
+		if bytes.Contains(l, []byte(f.verified)) {
+			claude++
+		}
+		if bytes.Contains(l, []byte(f.unverified)) {
+			out = append(out, fmt.Sprintf("line %d keeps an unverified Claude Code attribute", i+1))
+		}
+		if bytes.Contains(l, []byte(f.failure)) {
+			out = append(out, fmt.Sprintf("line %d keeps a raw Claude Code error string", i+1))
+		}
 		if bytes.Contains(l, []byte(`"Bash"`)) {
 			arrived++
 		}
@@ -186,6 +232,9 @@ func (f *scrubFixture) leaks(lines [][]byte) []string {
 	}
 	if arrived < 3 {
 		out = append(out, fmt.Sprintf("only %d of the fixture's 3 signals reached the spool: the relay wrote nothing to check", arrived))
+	}
+	if claude < 3 {
+		out = append(out, fmt.Sprintf("only %d of the fixture's 3 Claude Code signals reached the spool with a verified attribute", claude))
 	}
 	sort.Strings(out)
 	return out
@@ -257,6 +306,6 @@ func (k *checker) scrub() {
 	case len(k.scrubbed.leaks) > 0:
 		k.fail(10, name, fmt.Sprintf("%d scrubbed value(s) reached the spool through the relay", len(k.scrubbed.leaks)), k.scrubbed.leaks...)
 	default:
-		k.pass(10, name, fmt.Sprintf("a fixture carrying cwd, host.name, user.email, tool_input, tool_parameters and the four account ids went through the relay: %d spool lines, none holding them raw", k.scrubbed.lines))
+		k.pass(10, name, fmt.Sprintf("a fixture carrying cwd, host.name, user.email, tool_input, tool_parameters and the four account ids, and Claude Code records carrying an unverified attribute and a raw error string, went through the relay: %d spool lines, none holding them raw", k.scrubbed.lines))
 	}
 }

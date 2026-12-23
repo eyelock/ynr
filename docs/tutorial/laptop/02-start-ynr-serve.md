@@ -53,7 +53,7 @@ Expected:
 
 ```text
 version       v0.2.0-14-g47b1a89 (full)
-capabilities  0.1.0
+capabilities  0.2.0
 spool         /Users/you/ynr-tutorial/state/ynr/spool
 serving       pid 64318 since 2026-10-08T10:30:54Z
 relay         no

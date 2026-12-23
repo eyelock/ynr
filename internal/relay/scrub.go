@@ -45,6 +45,11 @@ var Stripped = []string{
 	"gen_ai.tool.definitions",
 }
 
+// claudeStripped names what the relay drops from Claude Code's records only, though the names are
+// verified: under OTEL_LOG_TOOL_DETAILS=1 they hold raw error strings, with commands and paths.
+// error_type, error_class and error_code say what kind of failure it was, and are kept.
+var claudeStripped = map[string]bool{"error": true}
+
 // email matches a value that is an email address and nothing else. Only a whole value counts, so a
 // sentence or a URL that mentions one is left alone.
 var email = regexp.MustCompile(`^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$`)
@@ -53,6 +58,9 @@ var email = regexp.MustCompile(`^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+
 // and any whose string value is the user's home folder or an absolute path under it, from resources, scopes, spans, span events and links,
 // metric data points and exemplars, and log records. A map value is scrubbed key by key; a list
 // holding such a path is dropped whole.
+//
+// Claude Code's records are also held to an allow-list, since its tool details may be on: see
+// verified.
 type scrubber struct {
 	names map[string]bool
 	home  string  // cleaned, without a trailing separator; empty when unknown or the root
@@ -61,14 +69,24 @@ type scrubber struct {
 	unknown unknownSet
 }
 
-// note counts the names in m, an already scrubbed attribute map of a Claude Code record, that
-// are not on the pinned list. It reads keys only, never values.
-func (s *scrubber) note(m pcommon.Map) {
-	for k := range m.All() {
-		if !ClaudeCodeAttributes[k] {
+// verified holds m, an already scrubbed attribute map of a Claude Code record, to the names on
+// ClaudeCodeAttributes, and returns how many it dropped. A name that is not on the list is counted
+// by name, never value, then dropped; so are claudeStripped, and a value that is not a scalar or a
+// list of scalars, which would carry names nobody has read.
+func (s *scrubber) verified(m pcommon.Map) int {
+	n := 0
+	m.RemoveIf(func(k string, v pcommon.Value) bool {
+		known := ClaudeCodeAttributes[k]
+		if !known {
 			s.unknown.add(k)
 		}
-	}
+		if known && !claudeStripped[k] && scalars(v) {
+			return false
+		}
+		n++
+		return true
+	})
+	return n
 }
 
 func claudeScope(name string) bool { return strings.HasPrefix(name, claudeCodeScope) }
@@ -123,6 +141,16 @@ func (s *scrubber) attrs(m pcommon.Map) int {
 	return n
 }
 
+// record scrubs the attributes of one record (not a resource or a scope), holding Claude Code's to
+// the verified list as well.
+func (s *scrubber) record(m pcommon.Map, claude bool) int {
+	n := s.attrs(m)
+	if claude {
+		n += s.verified(m)
+	}
+	return n
+}
+
 // drop reports whether v must go, scrubbing a map value in place and counting what it drops.
 func (s *scrubber) drop(v pcommon.Value, n *int) bool {
 	switch v.Type() {
@@ -151,18 +179,16 @@ func (s *scrubber) traces(td ptrace.Traces) int {
 			n += s.attrs(ss.Scope().Attributes())
 			claude := claudeScope(ss.Scope().Name())
 			for _, sp := range ss.Spans().All() {
-				n += s.attrs(sp.Attributes())
-				if claude {
-					s.note(sp.Attributes())
-				}
+				n += s.record(sp.Attributes(), claude)
 				for _, ev := range sp.Events().All() {
-					n += s.attrs(ev.Attributes())
-					if claude {
-						s.note(ev.Attributes())
-					}
+					n += s.record(ev.Attributes(), claude)
 				}
 				for _, l := range sp.Links().All() {
-					n += s.attrs(l.Attributes())
+					n += s.record(l.Attributes(), claude)
+				}
+				if claude {
+					// The message of a failed span is free text, an error string.
+					sp.Status().SetMessage("")
 				}
 			}
 		}
@@ -178,10 +204,7 @@ func (s *scrubber) logs(ld plog.Logs) int {
 			n += s.attrs(sl.Scope().Attributes())
 			claude := claudeScope(sl.Scope().Name())
 			for _, lr := range sl.LogRecords().All() {
-				n += s.attrs(lr.Attributes())
-				if claude {
-					s.note(lr.Attributes())
-				}
+				n += s.record(lr.Attributes(), claude)
 			}
 		}
 	}
@@ -205,15 +228,10 @@ func (s *scrubber) metrics(md pmetric.Metrics) int {
 
 func (s *scrubber) metric(m pmetric.Metric, claude bool) int {
 	n := 0
-	point := func(a pcommon.Map) {
-		n += s.attrs(a)
-		if claude {
-			s.note(a)
-		}
-	}
+	point := func(a pcommon.Map) { n += s.record(a, claude) }
 	exemplars := func(es pmetric.ExemplarSlice) {
 		for _, e := range es.All() {
-			n += s.attrs(e.FilteredAttributes())
+			n += s.record(e.FilteredAttributes(), claude)
 		}
 	}
 	switch m.Type() {

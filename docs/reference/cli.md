@@ -46,7 +46,14 @@ ynr info [--spool <root>] [--format text|json]
 
 With `--format json` the output has `version`, `build`, `capabilities`, `spool`, `serving`, which
 is `null` or an object with `pid` and `since`, and `relay`, the standing relay writing into the
-spool's `local/` folder: `null` or an object with `pid`, `since` and `endpoint`.
+spool's `local/` folder: `null` or an object with `pid`, `since`, `endpoint` and `capabilities`, the
+running relay's own.
+
+`capabilities` `0.2.0` or later means `ynr relay` holds Claude Code's records to the verified
+attribute names and drops their raw error strings ([ynr relay](#ynr-relay)), so Claude Code's tool
+details may be on behind it. A relay ynr starts for a run or a launch has the top-level
+`capabilities`. A standing relay may have been started by an older ynr, so read `relay.capabilities`
+for one: a relay older than 0.2.0 reports none.
 
 ### ynr doctor
 
@@ -199,9 +206,16 @@ doctor` read for the spool's `local/` folder, and it refuses to start while anot
 holds that folder. When the port is taken it says so, naming the relay that holds it if that relay
 writes into the same folder. A relay on port `0`, such as a run's, records nothing.
 
-A relay also counts the attribute names on Claude Code's records (instrumentation scope
-`com.anthropic.claude_code`) that are not on the list verified for the pinned Claude Code version
-(`internal/relay/claude-code-attributes.txt`, version in `internal/relay/vendor.go`). A standing
+Claude Code's records (instrumentation scope `com.anthropic.claude_code`) are also held to an
+allow-list, since `OTEL_LOG_TOOL_DETAILS=1` may be on: on a span, a span event or link, a data
+point, an exemplar or a log record, an attribute is kept only when its name is on the list verified
+for the pinned Claude Code version (`internal/relay/claude-code-attributes.txt`, version in
+`internal/relay/vendor.go`) and its value is a scalar or a list of scalars. `error`, which holds raw
+error strings, is dropped although it is on the list, and so is a span's status message;
+`error_type`, `error_class` and `error_code` are kept. Resource and scope attributes are not held to
+the list, and the strip rules below apply to them as to any vendor's.
+
+The relay counts the names it dropped for not being on that list. A standing
 relay writes the names and counts, never values, to `.ynr-relay-attrs.json` in its folder, which
 `ynr doctor` shows as the `vendor` check, and every relay prints them when it stops. See
 [Re-verify the Claude Code attribute list](../how-to/re-verify-the-claude-code-attribute-list.md).
@@ -240,8 +254,8 @@ no key, as in a per-run relay, the relay drops the four attributes and counts th
 Losing or changing the key breaks the grouping across the change: an account before and after
 counts as two, nothing older is exposed, and two Wheelhouses with different keys cannot be linked.
 
-The other attributes are dropped, not hashed. The count is the `attributes stripped` figure in the exit line. Only
-attributes are scrubbed, not a log record's body or a span's name.
+The other attributes are dropped, not hashed. The count is the `attributes stripped` figure in the exit line. Apart
+from the status message of Claude Code's spans, only attributes are scrubbed, not a log record's body or a span's name.
 
 `--resource-attr` runs after that, so it has the last word on its keys. A relay belongs to one
 launch, so stamping the launch's `ynh.session.id` joins a vendor's records to that launch even when
@@ -281,7 +295,8 @@ are found by bare name on `PATH`, and so is `ynm`, for rule 13: with it present,
 scratch `YNM_HOME` (other `YNM_*` variables are dropped), and the check fails if `ynm export` shows a record
 added, changed or removed, or a canary in one. Without `ynm` that rule is skipped. Every run also starts an
 in-process relay and sends the scrub fixture through it, and fails (exit 1), independent of the scenarios, if a
-scrubbed key or account id reaches the relay's spool: see
+scrubbed key, account id, unverified Claude Code attribute or raw Claude Code error string reaches the relay's
+spool: see
 [What the scrub check does](../how-to/add-conformance-to-ci.md#what-the-scrub-check-does). The file's format is in
 [Add ynr conformance to a tool's CI](../how-to/add-conformance-to-ci.md).
 

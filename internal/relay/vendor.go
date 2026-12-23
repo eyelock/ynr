@@ -8,9 +8,9 @@ import (
 )
 
 // ClaudeCodePin is the Claude Code version whose attribute names ClaudeCodeAttributes lists. A
-// strip list fails open: a name it has never seen passes through, so the relay counts the names
-// Claude Code sends that are not on that list, and ynr doctor reports them, names only, never
-// values. Moving the pin means re-running scripts/probe-claude-code-otel.sh against the new
+// strip list fails open, and Claude Code's tool details may be on, so the relay keeps on Claude
+// Code's records only the names on that list (scrubber.verified). It counts the names it dropped
+// for not being there, and ynr doctor reports them, names only, never values. Moving the pin means re-running scripts/probe-claude-code-otel.sh against the new
 // version and updating claude-code-attributes.txt and this constant together.
 const ClaudeCodePin = "2.1.347"
 

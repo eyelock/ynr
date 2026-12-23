@@ -61,7 +61,8 @@ tool.
     metrics and logs (resource, scope, span, span event and link, data point and exemplar, and log
     record attributes). They are dropped, not hashed, with one exception: account ids (below).
     `ynr conformance` checks this: rule 10's scrub check sends a fixture of vendor records carrying
-    these keys through the relay and fails if any reaches the spool raw.
+    these keys, and Claude Code records with an unverified attribute and a raw error string, through
+    the relay and fails if any reaches the spool raw.
 
     - **OpenCode is held to an allow-list** (amended 2026-12-22). Nearly all it sends holds paths
       under the home folder, and one log record holds the command line, prompt included, so a strip
@@ -72,7 +73,10 @@ tool.
       `ynr relay`, never straight to a spool or a backend. It logs what a tool was asked to do, so
       the relay strips `tool_input` and `tool_parameters` whole, wherever they appear, and keeps
       the names the option adds that identify a seat and no content: `agent.name`, `agent_type`
-      and `subagent_type`. With the relay not in the path, the option stays off.
+      and `subagent_type`. With the relay not in the path, the option stays off. Claude Code's
+      records are held to the attribute names verified for the pinned version: any other name is
+      dropped, and so are `error` and a span's status message, which carry raw error strings.
+      `ynr info` says a relay does this with capabilities 0.2.0 or later.
     - **Account ids are kept only as a keyed one-way hash.** `user.id`, `user.account_uuid`,
       `user.account_id` and `organization.id` are replaced by their HMAC-SHA-256 under
       one fixed secret key per Wheelhouse, held by the Wheelhouse's standing relay, so the same
@@ -236,3 +240,6 @@ tool.
 - 2026-12-22: rule 10 holds OpenCode to an allow-list: the relay keeps the model call's span only and
   drops its logs and metrics
   ([ynr #214](https://github.com/eyelock/ynr/issues/214)).
+- 2026-12-23: rule 10 holds Claude Code's records to the verified attribute names and drops their
+  raw error strings, so tool details can be on behind the relay
+  ([ynr #237](https://github.com/eyelock/ynr/issues/237)).
