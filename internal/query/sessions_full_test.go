@@ -89,7 +89,7 @@ func TestASessionThatStartedBeforeTheWindowIsListed(t *testing.T) {
 	for i, s := range []struct {
 		id  string
 		ago time.Duration
-	}{{deskID, 5 * time.Hour}, {quietID, 80 * time.Hour}} {
+	}{{deskID, 5 * 24 * time.Hour}, {quietID, 9 * 24 * time.Hour}} {
 		start := now.Add(-s.ago)
 		ship(t, r, store.Logs, start, "local.a", eventLine(t, "ynh.session.started", start, map[string]any{"ynh.session.id": s.id, "ynh.harness.name": "desk"}, nil))
 		lines = append(lines, traceLine(t, span{trace: traceA, id: []string{"a000000000000001", "a000000000000002"}[i], name: "claude_code.llm_request",
@@ -103,10 +103,10 @@ func TestASessionThatStartedBeforeTheWindowIsListed(t *testing.T) {
 	for _, row := range res.Rows {
 		started, seat := row[col(t, res, "started")], row[col(t, res, "seat")]
 		if row[col(t, res, "session")] == deskID && (started == nil || seat != "desk") {
-			t.Errorf("a session started 5h ago = %v %v", started, seat)
+			t.Errorf("a session started 5 days ago = %v %v", started, seat)
 		}
 		if row[col(t, res, "session")] == quietID && (started != nil || seat != "(unknown)") {
-			t.Errorf("a session started 80h ago = %v %v", started, seat)
+			t.Errorf("a session started 9 days ago = %v %v", started, seat)
 		}
 		if row[col(t, res, "outcome")] != OutcomeOpen {
 			t.Errorf("outcome = %v", row[col(t, res, "outcome")])

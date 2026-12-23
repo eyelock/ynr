@@ -95,7 +95,7 @@ var sessionsQuery = Query{
 	Name:     "sessions",
 	Help:     "the ynh run sessions that ran in the window, newest first: seat, parent, start, end, outcome, cost and where the time went (--lane or --label to pick)",
 	Since:    24 * time.Hour,
-	Lookback: 24 * time.Hour,
+	Lookback: 7 * 24 * time.Hour,
 	Signals:  []string{store.Traces, store.Logs},
 	Mentions: func(string) string { return "ynh.session.id" },
 	SQL:      sessionsSQL,

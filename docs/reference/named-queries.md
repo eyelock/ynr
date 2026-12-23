@@ -186,7 +186,7 @@ Ordered by cost, highest first.
 
 The `ynh run` sessions that ran in the window, one row each, newest first. A session is in the window
 if it recorded anything there, so one that started earlier and is still running is listed. Its start
-is looked for up to a day before the window; past that it has no `started`, and may have no seat.
+is looked for up to a week before the window; past that it has no `started`, and may have no seat.
 
 | Column | Meaning |
 |---|---|
