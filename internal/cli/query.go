@@ -9,8 +9,10 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 	"text/tabwriter"
 	"time"
 
@@ -117,6 +119,10 @@ func queryCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	var spooled query.SpoolReader
 	if !direct && *root != "" {
 		spooled = spoolReader(*root, stderr)
+		// A hang-up must not leave the copy of the spool behind.
+		var stop context.CancelFunc
+		ctx, stop = withHangUp(ctx)
+		defer stop()
 	}
 	res, err := query.RunWith(ctx, r, spooled, q, p)
 	if errors.Is(err, query.ErrSlim) {
@@ -128,6 +134,15 @@ func queryCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		return ExitAdapter
 	}
 	return write(stdout, stderr, *format, q, p, res)
+}
+
+// withHangUp also cancels ctx on SIGHUP, unless the process was started ignoring it, as under
+// nohup: asking for a signal would end that. Only a command with something to remove uses it.
+func withHangUp(ctx context.Context) (context.Context, context.CancelFunc) {
+	if signal.Ignored(syscall.SIGHUP) {
+		return ctx, func() {}
+	}
+	return signal.NotifyContext(ctx, syscall.SIGHUP)
 }
 
 // spoolReader reads the spool's unshipped records into a temporary folder. A spool it cannot read

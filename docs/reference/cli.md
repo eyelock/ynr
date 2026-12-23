@@ -154,7 +154,8 @@ ynr relay --spool <writer folder> [--listen 127.0.0.1:0] [--format text|json]
 
 Prints its OTLP/HTTP endpoint as its first line of output, then runs until stopped (Ctrl-C,
 `SIGTERM`, or with `--exit-on-stdin-eof` its standard input closing), flushing what it received. On
-exit it prints a line on stderr counting what it accepted, refused and stripped.
+exit it prints a line on stderr counting what it accepted, refused and stripped. A hang-up (`SIGHUP`) ends
+it at once, without a flush or that line, unless it was started under `nohup`.
 
 | Flag | Default | Meaning |
 |---|---|---|
