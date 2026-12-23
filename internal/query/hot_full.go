@@ -70,7 +70,7 @@ func (h *Hot) Run(ctx context.Context, q *Query, p Params) (*Result, error) {
 		return nil, err
 	}
 	// A minute's grace, since a default window and the hot tier's are measured moments apart.
-	if p.Since.Before(h.now().Add(-h.window - time.Minute)) {
+	if p.Since.Add(-q.Lookback).Before(h.now().Add(-h.window - time.Minute)) {
 		return Run(ctx, h.r, q, p)
 	}
 	return runOn(ctx, h.db, q, p)

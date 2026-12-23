@@ -17,5 +17,6 @@ type Unshipped struct {
 }
 
 // SpoolReader reads the unshipped records of the given signals, from spool files written since the
-// given time. done removes what it wrote, once the query has run.
-type SpoolReader func(ctx context.Context, signals []string, since time.Time) (u Unshipped, done func(), err error)
+// given time. Lines that do not hold the text mentions are left out, unless it is empty. done removes
+// what it wrote, once the query has run.
+type SpoolReader func(ctx context.Context, signals []string, since time.Time, mentions string) (u Unshipped, done func(), err error)
