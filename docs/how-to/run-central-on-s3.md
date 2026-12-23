@@ -71,7 +71,8 @@ path is too long for a Unix socket, both put it under the temporary directory, u
 from the folder's absolute path, so you need no `--socket`; the startup line says where it is.
 (They must see the same temporary directory, so the same `TMPDIR`.) `YNR_CENTRAL_SOCKET` sets the
 socket for both. With neither, and no central answering, `ynr query` reads the store named by
-`--store` or `YNR_STORE` directly.
+`YNR_STORE` itself and adds what this machine's spool has not yet shipped. `--store` reads the
+store it names alone, without asking a central.
 
 ## Try it against MinIO
 
