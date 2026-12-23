@@ -29,8 +29,9 @@ import (
 )
 
 // Read writes the unshipped records of the given signals, from spool files written since the given
-// time, into dir. A spool that does not exist yet holds nothing.
-func Read(ctx context.Context, root, dir string, signals []string, since time.Time) (query.Unshipped, error) {
+// time, into dir. Lines that do not hold the text mentions are left out, unless it is empty. A spool
+// that does not exist yet holds nothing.
+func Read(ctx context.Context, root, dir string, signals []string, since time.Time, mentions string) (query.Unshipped, error) {
 	u := query.Unshipped{Batches: map[string][]string{}, From: map[string]int64{}}
 	r, err := spool.NewSnapshot(root, 0, since, func(source string, from int64) { u.From[source] = from })
 	if errors.Is(err, os.ErrNotExist) {
@@ -57,7 +58,11 @@ func Read(ctx context.Context, root, dir string, signals []string, since time.Ti
 	}
 	r.RunBudget = func(w spool.Writer) int64 { return of(w).m.Budget() }
 	out := map[string]*writer{}
+	text := []byte(mentions)
 	err = r.Poll(ctx, func(w spool.Writer, line []byte) error {
+		if !bytes.Contains(line, text) {
+			return nil
+		}
 		signal := signalOf(line)
 		if signal == "" {
 			return spool.ErrMalformed

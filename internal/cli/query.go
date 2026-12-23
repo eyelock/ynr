@@ -148,13 +148,13 @@ func withHangUp(ctx context.Context) (context.Context, context.CancelFunc) {
 // spoolReader reads the spool's unshipped records into a temporary folder. A spool it cannot read
 // is a warning, and the store answers alone.
 func spoolReader(root string, stderr io.Writer) query.SpoolReader {
-	return func(ctx context.Context, signals []string, since time.Time) (query.Unshipped, func(), error) {
+	return func(ctx context.Context, signals []string, since time.Time, mentions string) (query.Unshipped, func(), error) {
 		none := query.Unshipped{}
 		dir, err := os.MkdirTemp("", "ynr-query-")
 		if err == nil {
 			var u query.Unshipped
 			// An hour before the window covers clock skew, as it does for the store (query.Hours).
-			if u, err = unshipped.Read(ctx, root, dir, signals, since.Add(-time.Hour)); err == nil {
+			if u, err = unshipped.Read(ctx, root, dir, signals, since.Add(-time.Hour), mentions); err == nil {
 				u.Received = now()
 				return u, func() { _ = os.RemoveAll(dir) }, nil
 			}

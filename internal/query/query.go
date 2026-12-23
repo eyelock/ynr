@@ -29,6 +29,12 @@ type Query struct {
 	Signals []string
 	// Indexed queries read only the hours the item index names for the item in Arg.
 	Indexed bool
+	// Mentions, where set, is text that every record the query uses carries, given its argument. A
+	// spool line without it cannot change the answer, so a direct read of the spool skips it unparsed.
+	Mentions func(arg string) string
+	// Lookback is how much further back than its window the query reads: a session still running in
+	// the window recorded its start before it.
+	Lookback time.Duration
 	// RollupSQL, where set, answers windows longer than LongRange from the rollups, over the
 	// views run_rollups and metric_rollups, in whole days. Days with no rollup yet are in the
 	// views too, computed from their records.
@@ -262,6 +268,8 @@ WHERE $lane = '' OR lane = $lane
 GROUP BY ALL
 ORDER BY cost_usd DESC NULLS LAST, model`,
 	},
+	sessionsQuery,
+	sessionQuery,
 	claudeSeats,
 	claudeSubagents,
 	claudeAccounts,

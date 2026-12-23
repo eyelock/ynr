@@ -249,3 +249,21 @@ func TestQueryAnswersTheSameWithAndWithoutServe(t *testing.T) {
 		time.Sleep(200 * time.Millisecond)
 	}
 }
+
+// TestQueryListsSessionsFromTheSpool: with nothing running, sessions and session read what is still
+// in the spool, skipping lines that name no session.
+func TestQueryListsSessionsFromTheSpool(t *testing.T) {
+	root, _, path := spoolQuery(t)
+	const id = "0000000000000000000000000000de5c"
+	appendLines(t, path, fresh(`{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"ynh"}}]},`+
+		`"scopeLogs":[{"logRecords":[{"timeUnixNano":"1791235800000000000","eventName":"ynh.session.started","attributes":[`+
+		`{"key":"ynh.session.id","value":{"stringValue":"`+id+`"}},{"key":"ynh.harness.name","value":{"stringValue":"desk"}}]}]}]}]}`), fresh(aPoint))
+	code, out, errs := run("query", "sessions", "--spool", root)
+	if code != ExitOK || errs != "" || !strings.Contains(out, id) || !strings.Contains(out, "(open, no telemetry)") {
+		t.Fatalf("sessions = %d %s %s", code, out, errs)
+	}
+	code, out, errs = run("query", "session", id, "--spool", root)
+	if code != ExitOK || errs != "" || !strings.Contains(out, "ynh.session.started") || !strings.Contains(out, "desk") {
+		t.Fatalf("session = %d %s %s", code, out, errs)
+	}
+}

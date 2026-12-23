@@ -116,13 +116,18 @@ func RunWith(ctx context.Context, r store.Reader, spool SpoolReader, q *Query, p
 		return nil, err
 	}
 	rollups := q.RollupSQL != "" && p.Until.Sub(p.Since) > LongRange
+	from := p.Since.Add(-q.Lookback)
 	var unshipped Unshipped
 	if spool != nil {
-		since := p.Since
+		mentions := ""
+		if q.Mentions != nil {
+			mentions = q.Mentions(p.Arg)
+		}
+		since := from
 		if rollups {
 			since = since.UTC().Truncate(24 * time.Hour) // rollups answer in whole days
 		}
-		u, done, err := spool(ctx, q.Signals, since)
+		u, done, err := spool(ctx, q.Signals, since, mentions)
 		if err != nil {
 			return nil, err
 		}
@@ -139,7 +144,7 @@ func RunWith(ctx context.Context, r store.Reader, spool SpoolReader, q *Query, p
 			return itemFiles(ctx, r, p.Arg, hours)
 		}
 	}
-	files, err := read(ctx, r, q.Signals, Hours(p.Since, p.Until))
+	files, err := read(ctx, r, q.Signals, Hours(from, p.Until))
 	if err != nil {
 		return nil, err
 	}
