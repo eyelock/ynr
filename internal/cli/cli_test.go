@@ -341,8 +341,11 @@ func TestInfoAndDoctorSeeTheStandingRelay(t *testing.T) {
 
 	_, out, _ = run("info", "--spool", root, "--format", "json")
 	var rep infoReport
-	if json.Unmarshal([]byte(out), &rep) != nil || rep.Relay == nil || rep.Relay.Endpoint != "http://"+addr {
+	if json.Unmarshal([]byte(out), &rep) != nil || rep.Relay == nil || rep.Relay.Endpoint != "http://"+addr || rep.Relay.Capabilities != ynr.Capabilities {
 		t.Errorf("info while relaying = %s", out)
+	}
+	if _, out, _ = run("info", "--spool", root); !strings.Contains(out, ", capabilities "+ynr.Capabilities) {
+		t.Errorf("info text while relaying = %s", out)
 	}
 	c := checkRelay(root)
 	if c.Status != statusOK || !strings.Contains(c.Detail, "http://"+addr) {
@@ -358,6 +361,31 @@ func TestInfoAndDoctorSeeTheStandingRelay(t *testing.T) {
 	}
 	if c := checkRelay(root); c.Status != statusOK || !strings.Contains(c.Detail, "no standing ynr relay") {
 		t.Errorf("doctor relay after stop = %+v", c)
+	}
+}
+
+// TestInfoSeesARelayWithoutCapabilities: a relay older than 0.2.0 records none in its lock file,
+// and ynr info must not lend it this ynr's own.
+func TestInfoSeesARelayWithoutCapabilities(t *testing.T) {
+	root := t.TempDir()
+	if err := spool.Init(root); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := spool.AcquireRelay(filepath.Join(root, spool.LocalDir), spool.RelayInfo{
+		PID: os.Getpid(), Since: time.Now().UTC().Truncate(time.Second), Endpoint: "http://127.0.0.1:4318",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Release()
+
+	_, out, _ := run("info", "--spool", root, "--format", "json")
+	var rep infoReport
+	if json.Unmarshal([]byte(out), &rep) != nil || rep.Relay == nil || rep.Relay.Capabilities != "" {
+		t.Errorf("info = %s", out)
+	}
+	if _, out, _ = run("info", "--spool", root); !strings.Contains(out, ", capabilities older than 0.2.0") {
+		t.Errorf("info text = %s", out)
 	}
 }
 

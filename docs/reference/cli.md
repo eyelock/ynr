@@ -201,8 +201,8 @@ are answered `200` and dropped. The relay counts what it kept out and prints the
 Verified on OpenCode 2.5.1.
 
 With a fixed `--listen` port it is a standing relay, such as a Wheelhouse's (ADR-004): it records
-its pid, start time and endpoint in `.ynr-relay.lock` in its folder, which `ynr info` and `ynr
-doctor` read for the spool's `local/` folder, and it refuses to start while another standing relay
+its pid, start time, endpoint and capabilities in `.ynr-relay.lock` in its folder, which `ynr info`
+and `ynr doctor` read for the spool's `local/` folder, and it refuses to start while another standing relay
 holds that folder. When the port is taken it says so, naming the relay that holds it if that relay
 writes into the same folder. A relay on port `0`, such as a run's, records nothing.
 
