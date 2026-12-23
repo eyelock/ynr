@@ -105,6 +105,8 @@ var sessionsQuery = Query{
 // UUID; the query's SQL folds it the same way.
 func sessionKey(arg string) string { return strings.ReplaceAll(strings.ToLower(arg), "-", "") }
 
+// sessionQuery drops a row that is the same as another in every column and attribute: an event that
+// was shipped twice.
 var sessionQuery = Query{
 	Name:     "session",
 	Help:     "what one session recorded, by its ynh.session.id: its spans, its events and the sessions it started, in order",
@@ -125,8 +127,8 @@ WITH want AS (SELECT replace(lower($arg), '-', '') AS sid), recs AS (
 SELECT time, record, name, service, session_id AS session, harness AS seat,
        coalesce(attr(attributes, 'tool_name'), attr(attributes, 'skill.name'), model, attr(attributes, 'model')) AS detail,
        outcome, status, round(duration_ms, 1) AS duration_ms, item_key AS item, trace_id, span_id
-FROM recs, want
-WHERE session_id = want.sid OR (parent = want.sid AND name = 'ynh.session.started')
+FROM (SELECT DISTINCT recs.* FROM recs, want
+      WHERE session_id = want.sid OR (parent = want.sid AND name = 'ynh.session.started'))
 ORDER BY time, record DESC, name
 LIMIT 10000`,
 }

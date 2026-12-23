@@ -91,7 +91,7 @@ func TestASessionThatStartedBeforeTheWindowIsListed(t *testing.T) {
 		ago time.Duration
 	}{{deskID, 5 * time.Hour}, {quietID, 80 * time.Hour}} {
 		start := now.Add(-s.ago)
-		ship(t, r, store.Logs, start, "local.a", eventLine(t, "ynh.session.started", start, map[string]any{}, map[string]any{"ynh.session.id": s.id, "ynh.harness.name": "desk"}))
+		ship(t, r, store.Logs, start, "local.a", eventLine(t, "ynh.session.started", start, map[string]any{"ynh.session.id": s.id, "ynh.harness.name": "desk"}, nil))
 		lines = append(lines, traceLine(t, span{trace: traceA, id: []string{"a000000000000001", "a000000000000002"}[i], name: "claude_code.llm_request",
 			start: at.Add(time.Duration(-i) * time.Second), dur: time.Second, res: map[string]any{"ynh.session.id": s.id}}))
 	}
@@ -141,5 +141,22 @@ func TestSessionIsWhatOneSessionRecorded(t *testing.T) {
 	}
 	if q, _ := Lookup("session"); q.Mentions(asUUID) != deskID {
 		t.Fatal("a UUID is not folded to the id its records carry")
+	}
+}
+
+// An event shipped twice, as one can be when ynr serve is killed, is shown once; two events that
+// differ only in an attribute the table does not show are both shown.
+func TestSessionShowsAnEventShippedTwiceOnce(t *testing.T) {
+	r := openStore(t)
+	at := now.Add(-time.Hour)
+	// Each shipping stamps the record with when it was received, so the two are not the same bytes.
+	res := map[string]any{"ynh.session.id": deskID, "ynh.harness.name": "desk", "ynr.received_at": "1"}
+	again := map[string]any{"ynh.session.id": deskID, "ynh.harness.name": "desk", "ynr.received_at": "2"}
+	ship(t, r, store.Logs, at, "local.a", eventLine(t, "ynh.session.started", at, res, nil))
+	ship(t, r, store.Logs, at.Add(time.Minute), "local.b", eventLine(t, "ynh.session.started", at, again, nil),
+		eventLine(t, "tool_result", at.Add(time.Second), res, map[string]any{"n": "1"}),
+		eventLine(t, "tool_result", at.Add(time.Second), res, map[string]any{"n": "2"}))
+	if got := run(t, r, "session", Params{Arg: deskID}); len(got.Rows) != 3 {
+		t.Fatalf("session = %v, want one start and two results", rows(got))
 	}
 }
