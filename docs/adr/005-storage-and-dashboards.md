@@ -47,8 +47,9 @@ where its lines came from: the spool file and the byte range within it. The key 
 time it was shipped, so a collector's keys sort in shipping order for polling. Two batch files
 with the same source suffix are the same data, and readers and compaction treat them as one.
 Compaction also removes duplicate records: spans by trace id and span id, log records and metric
-points by a hash of their content. Named queries over batches not yet compacted dedupe the same
-way, so counts and costs are never doubled.
+points by a hash of their content and resource attributes, leaving out `ynr.received_at` and
+`ynr.provenance.warning`, which ynr stamps each time it reads a line. Named queries over batches not
+yet compacted dedupe the same way, so counts and costs are never doubled.
 
 **Layout.** Files are partitioned by the hour they were received, hour first, so a reader polls
 one hour's prefix rather than every collector's:
@@ -212,3 +213,6 @@ if versioning is on; a central role that reads everything and writes only `compa
 ## History
 
 - 2026-10-05: drafted.
+- 2026-12-23: the hash that dedupes log records and metric points leaves out `ynr.received_at` and
+  `ynr.provenance.warning`; with them in it, a record shipped twice was counted twice
+  ([#218](https://github.com/eyelock/ynr/issues/218)).

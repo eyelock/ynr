@@ -17,6 +17,12 @@ CREATE MACRO attr(l, key) AS list_filter(l, lambda a: a.k = key)[1].v;
 -- An attribute from the resource, where ynr stamps what a run's manifest says, else the record.
 CREATE MACRO pick(res, att, key) AS coalesce(attr(res, key), attr(att, key));
 
+-- A resource's attributes as a record's identity counts them: without what ynr stamps anew each time
+-- it reads a line, so a line shipped twice is one record. The received time always differs, and the
+-- provenance warning can, because a run folder's budget restarts with ynr serve.
+CREATE MACRO identity_attrs(l) AS
+  list_filter(l, lambda a: a.key NOT IN ('ynr.received_at', 'ynr.provenance.warning'));
+
 -- OTLP JSON writes 64-bit integers as strings and enums as numbers, and readers accept either.
 CREATE MACRO otel_text(j) AS trim(j::VARCHAR, '"');
 CREATE MACRO otel_num(j) AS TRY_CAST(otel_text(j) AS DOUBLE);
