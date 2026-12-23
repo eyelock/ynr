@@ -99,14 +99,14 @@ func TestAYearOfCostReadsOnlyTheRollups(t *testing.T) {
 	if !res.FromRollups || res.Files != 6 { // August and September by month, October 1 by day, for each kind
 		t.Fatalf("from rollups %v, %d files", res.FromRollups, res.Files)
 	}
-	if got := rows(res); len(got) != 1 || got[0] != "claude-opus-5-5 4 6 4000 800" {
+	if got := rows(res); len(got) != 1 || got[0] != "(all seats) claude-opus-5-5 4 6 4000 800 <nil> <nil>" {
 		t.Fatalf("cost = %v", got)
 	}
 
 	// A metric's monthly total sums a delta metric's days and takes a cumulative metric's last.
 	q := &Query{Name: "metrics", Since: 365 * 24 * time.Hour, Signals: []string{store.Metrics},
 		RollupSQL: `SELECT name, sum(total) FROM metric_rollups WHERE day = DATE '2026-09-01' GROUP BY name ORDER BY name`}
-	mres, err := runRollups(ctx, r, q, Params{Since: now.Add(-365 * 24 * time.Hour), Until: now})
+	mres, err := runRollups(ctx, r, Unshipped{}, q, Params{Since: now.Add(-365 * 24 * time.Hour), Until: now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,7 @@ func TestLongWindowSeesTheOpenDay(t *testing.T) {
 	if !res.FromRollups || !res.FromRecords || res.Files != 1 {
 		t.Fatalf("from rollups %v, records %v, %d files", res.FromRollups, res.FromRecords, res.Files)
 	}
-	if got := rows(res); len(got) != 1 || got[0] != "claude-opus-5-5 1 1.5 1000 200" {
+	if got := rows(res); len(got) != 1 || got[0] != "(all seats) claude-opus-5-5 1 1.5 1000 200 <nil> <nil>" {
 		t.Fatalf("only today = %v", got)
 	}
 
@@ -154,14 +154,14 @@ func TestLongWindowSeesTheOpenDay(t *testing.T) {
 		_ = r.Delete(context.Background(), store.RollupKey(kind, store.Daily, time.Date(2026, 10, 2, 0, 0, 0, 0, time.UTC)))
 	}
 	res = run(t, r, "cost", long)
-	if got := rows(res); len(got) != 1 || got[0] != "claude-opus-5-5 4 15.5 4000 800" {
+	if got := rows(res); len(got) != 1 || got[0] != "(all seats) claude-opus-5-5 4 15.5 4000 800 <nil> <nil>" {
 		t.Fatalf("rolled up days, today and an unrolled day = %v", got)
 	}
 	// Compacting today's closed hours must not count them twice with the rollup-less day.
 	if _, err := Compact(context.Background(), r, c, now.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if got := rows(run(t, r, "cost", long)); len(got) != 1 || got[0] != "claude-opus-5-5 4 15.5 4000 800" {
+	if got := rows(run(t, r, "cost", long)); len(got) != 1 || got[0] != "(all seats) claude-opus-5-5 4 15.5 4000 800 <nil> <nil>" {
 		t.Fatalf("after compacting again = %v", got)
 	}
 	// runs counts the same, with no median.
@@ -171,8 +171,8 @@ func TestLongWindowSeesTheOpenDay(t *testing.T) {
 	}
 }
 
-// TestIdsOnDataPointsAreNotRollupDimensions: a session, account or request id on a data point
-// does not become a rollup dimension, daily or monthly, while each session's cumulative total
+// TestIdsOnDataPointsAreNotRollupDimensions: an attribute not on the allowlist (a session, account
+// or request id, or an unnamed new attribute) on a data point does not become a rollup dimension, daily or monthly, while each session's cumulative total
 // still counts.
 func TestIdsOnDataPointsAreNotRollupDimensions(t *testing.T) {
 	r := openStore(t)
@@ -180,8 +180,8 @@ func TestIdsOnDataPointsAreNotRollupDimensions(t *testing.T) {
 	d := time.Date(2026, 8, 10, 9, 0, 0, 0, time.UTC)
 	cum := pmetric.AggregationTemporalityCumulative
 	ship(t, r, store.Metrics, d.Add(5*time.Minute), "local.a",
-		metricLineWith(t, "claude_code.cost.usage", cum, 5, d, map[string]string{"session.id": "s-1", "user.account_uuid": "u-1", "request_id": "r-1", "model": "opus"}),
-		metricLineWith(t, "claude_code.cost.usage", cum, 7, d, map[string]string{"session.id": "s-2", "user.account_uuid": "u-2", "request_id": "r-2", "model": "opus"}))
+		metricLineWith(t, "claude_code.cost.usage", cum, 5, d, map[string]string{"session.id": "s-1", "user.account_uuid": "u-1", "request_id": "r-1", "brand_new_attr": "x-1", "model": "opus"}),
+		metricLineWith(t, "claude_code.cost.usage", cum, 7, d, map[string]string{"session.id": "s-2", "user.account_uuid": "u-2", "request_id": "r-2", "brand_new_attr": "x-2", "model": "opus"}))
 	c := Compaction{Grace: 10 * time.Minute, Keep: time.Hour, Lookback: 100 * 24 * time.Hour}
 	if _, err := Compact(ctx, r, c, now); err != nil {
 		t.Fatal(err)

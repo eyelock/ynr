@@ -26,6 +26,11 @@ updates:
         patterns: ["github.com/a-h/templ"]
       go:
         patterns: ["*"]
+    ignore:
+      # This repository's own module, which go.work puts in the workspace, so Dependabot cannot
+      # update it. Its requirement is raised by hand after each spool exporter release
+      # (docs/how-to/cut-a-release.md).
+      - dependency-name: "github.com/eyelock/ynr/spoolexporter"
 
   - package-ecosystem: "gomod"
     directory: "/spoolexporter"

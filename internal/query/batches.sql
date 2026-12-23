@@ -6,7 +6,7 @@
 --
 -- Shipping is at least once, so the same lines can be in two batches. Each view keeps one copy
 -- of a record, by its record_id: a span's trace id and span id, and a hash of a log record's or
--- metric point's content with its resource.
+-- metric point's content with its resource's attributes (identity_attrs).
 
 CREATE OR REPLACE VIEW batch_spans AS
 WITH r AS (
@@ -43,7 +43,7 @@ WITH r AS (
   SELECT file, raw_resource, resource, sl.scope.name AS scope, unnest(sl.logRecords) AS lr FROM s
 ), y AS (
   SELECT file, resource, scope, lr, mask_attrs(otel_attrs(lr.attributes)) AS attributes,
-         md5(raw_resource::VARCHAR || lr::VARCHAR) AS record_hash
+         md5(identity_attrs(raw_resource.attributes)::VARCHAR || lr::VARCHAR) AS record_hash
   FROM x
 )
 SELECT record_hash AS record_id,
@@ -89,12 +89,12 @@ WITH r AS (
          dp.startTimeUnixNano AS start_ns, dp.timeUnixNano AS time_ns,
          coalesce(otel_num(dp.asDouble), otel_num(dp.asInt)) AS value, NULL::DOUBLE AS count,
          mask_attrs(otel_attrs(dp.attributes)) AS attributes,
-         md5(raw_resource::VARCHAR || name || dp::VARCHAR) AS record_hash
+         md5(identity_attrs(raw_resource.attributes)::VARCHAR || name || dp::VARCHAR) AS record_hash
   FROM p
   UNION ALL
   SELECT file, resource, scope, name, unit, type, temporality, NULL,
          dp.startTimeUnixNano, dp.timeUnixNano, otel_num(dp.sum), otel_num(dp.count),
-         mask_attrs(otel_attrs(dp.attributes)), md5(raw_resource::VARCHAR || name || dp::VARCHAR)
+         mask_attrs(otel_attrs(dp.attributes)), md5(identity_attrs(raw_resource.attributes)::VARCHAR || name || dp::VARCHAR)
   FROM h
 )
 SELECT record_hash AS record_id,

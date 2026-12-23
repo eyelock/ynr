@@ -171,7 +171,7 @@ func TestServeHotAnswersOnItsSocket(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	if res.Columns[0] != "model" || res.Rows[0][0] != "claude-opus-5-5" {
+	if res.Columns[1] != "model" || res.Rows[0][1] != "claude-opus-5-5" {
 		t.Fatalf("cost = %v %v", res.Columns, res.Rows)
 	}
 	if fi, err := os.Stat(socket); err != nil || fi.Mode().Perm() != 0o600 {
@@ -205,7 +205,7 @@ func TestHotTierLongWindowSeesToday(t *testing.T) {
 	for _, since := range []time.Duration{30 * 24 * time.Hour, 8 * 24 * time.Hour} { // beyond the hot window, then within a wider one
 		h.window = 60 * 24 * time.Hour
 		res := hotRun(t, h, "cost", Params{Since: now.Add(-since), Until: now})
-		if got := rows(res); len(got) != 1 || got[0] != "claude-opus-5-5 1 1.5 1000 200" {
+		if got := rows(res); len(got) != 1 || got[0] != "(unknown) claude-opus-5-5 1 1.5 1000 200 <nil> <nil>" {
 			t.Fatalf("%v: cost = %v", since, got)
 		}
 		h.window = 7 * 24 * time.Hour

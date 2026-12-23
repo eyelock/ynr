@@ -64,14 +64,15 @@ var promoted = []struct {
 	keys   []string
 }{
 	{"service", []string{"service.name"}},
-	{"item_key", []string{"ynf.item.key"}},
+	{"item_key", []string{"ynf.item.key", "ynh.item.key"}},
+	{"session_id", nil}, // session_of: the record's own id first
 	{"step_id", []string{"ynf.step.id"}},
 	{"run_id", []string{"ynf.run.id"}},
 	{"lane", []string{"ynf.lane"}},
 	{"harness", []string{"ynf.lane.harness", "ynh.harness.name"}},
 	{"focus", []string{"ynf.lane.focus", "ynh.run.focus"}},
 	{"repo", []string{"ynf.repo", "vcs.repository.url.full"}},
-	{"outcome", []string{"ynf.outcome", "ynh.run.outcome", "ynm.outcome"}},
+	{"outcome", []string{"ynf.outcome", "ynh.run.outcome", "ynh.session.outcome", "ynm.outcome"}},
 	{"actor", []string{"user.name"}},
 	{"model", []string{"gen_ai.response.model", "gen_ai.request.model"}},
 	{"provenance", []string{"ynr.provenance"}},
@@ -88,6 +89,9 @@ func promotedSQL() string {
 			picks = append(picks, "pick(resource, attributes, "+literal(k)+")")
 		}
 		expr := "coalesce(" + strings.Join(picks, ", ") + ")"
+		if p.column == "session_id" {
+			expr = "session_of(resource, attributes)"
+		}
 		if p.column == "received_at" {
 			expr = "TRY_CAST(" + expr + " AS TIMESTAMP)" // a time like time, not text
 		}
@@ -101,11 +105,38 @@ func promotedSQL() string {
 // Run runs a named query over the store's batches received in the hours its window can touch,
 // reading them directly: what ynr query does when no ynr serve is answering.
 func Run(ctx context.Context, r store.Reader, q *Query, p Params) (*Result, error) {
+	return RunWith(ctx, r, nil, q, p)
+}
+
+// RunWith is Run with what the spool holds and nobody has shipped read beside the store: what ynr
+// query does when no ynr serve is answering. spool may be nil. It is read before the store is
+// listed, so a record shipped in between is in the answer once.
+func RunWith(ctx context.Context, r store.Reader, spool SpoolReader, q *Query, p Params) (*Result, error) {
 	if err := q.Check(p); err != nil {
 		return nil, err
 	}
-	if q.RollupSQL != "" && p.Until.Sub(p.Since) > LongRange {
-		return runRollups(ctx, r, q, p)
+	rollups := q.RollupSQL != "" && p.Until.Sub(p.Since) > LongRange
+	from := p.Since.Add(-q.Lookback)
+	var unshipped Unshipped
+	if spool != nil {
+		mentions := ""
+		if q.Mentions != nil {
+			mentions = q.Mentions(p.Arg)
+		}
+		since := from
+		if rollups {
+			since = since.UTC().Truncate(24 * time.Hour) // rollups answer in whole days
+		}
+		u, done, err := spool(ctx, q.Signals, since, mentions)
+		if err != nil {
+			return nil, err
+		}
+		defer done()
+		unshipped = u
+		r = skipShipped{r, u.From}
+	}
+	if rollups {
+		return runRollups(ctx, r, unshipped, q, p)
 	}
 	read := ReadHours
 	if q.Indexed {
@@ -113,9 +144,12 @@ func Run(ctx context.Context, r store.Reader, q *Query, p Params) (*Result, erro
 			return itemFiles(ctx, r, p.Arg, hours)
 		}
 	}
-	files, err := read(ctx, r, q.Signals, Hours(p.Since, p.Until))
+	files, err := read(ctx, r, q.Signals, Hours(from, p.Until))
 	if err != nil {
 		return nil, err
+	}
+	for _, signal := range q.Signals {
+		files.Batches[signal] = append(files.Batches[signal], unshipped.Batches[signal]...)
 	}
 	db, err := sql.Open("duckdb", "")
 	if err != nil {
@@ -124,7 +158,13 @@ func Run(ctx context.Context, r store.Reader, q *Query, p Params) (*Result, erro
 	defer func() { _ = db.Close() }()
 	// One connection, so the macros and views exist for the query that follows.
 	db.SetMaxOpenConns(1)
-	setup := macroSQL() + batchSQL(files.Batches) + combinedSQL(files.Parts)
+	combined := combinedSQL(files.Parts)
+	if len(unshipped.Batches) > 0 {
+		// The spool's records are read once into tables, not again at every place a query names
+		// them, which makes the answer quicker.
+		combined = strings.ReplaceAll(combined, "CREATE OR REPLACE VIEW ", "CREATE OR REPLACE TABLE ")
+	}
+	setup := macroSQL() + batchSQL(files.Batches) + combined
 	if _, err := db.ExecContext(ctx, setup); err != nil {
 		return nil, fmt.Errorf("query: preparing the views: %w", err)
 	}
@@ -164,10 +204,13 @@ func combinedSQL(parts map[string][]string) string {
 }
 
 // maskedParquet reads compacted parts with erased handles masked: a part written before a handle
-// was erased still holds it until its hour is compacted again.
+// was erased still holds it until its hour is compacted again. The session id is worked out again
+// too: parts written up to v0.6.0 hold the resource's, which for a nested session is its parent's,
+// and the earliest hold none, so it is left out and added rather than replaced.
 func maskedParquet(files []string) string {
 	return "SELECT * REPLACE (mask_attrs(resource) AS resource, mask_attrs(attributes) AS attributes, " +
-		"CASE WHEN erased(actor) THEN '" + Erased + "' ELSE actor END AS actor) FROM " + parquet(files)
+		"CASE WHEN erased(actor) THEN '" + Erased + "' ELSE actor END AS actor) FROM (" +
+		"SELECT COLUMNS(lambda c: c <> 'session_id'), session_of(resource, attributes) AS session_id FROM " + parquet(files) + ")"
 }
 
 // parquet reads compacted parts, matching columns by name: a store holds parts of more than one

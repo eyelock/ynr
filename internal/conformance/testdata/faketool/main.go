@@ -60,6 +60,7 @@ type sink struct {
 	extra    *spoolexporter.Writer // a second, wrong, destination when a rule is broken
 	client   *http.Client
 	wg       sync.WaitGroup
+	spoolDir string
 }
 
 func newSink() *sink {
@@ -79,6 +80,7 @@ func newSink() *sink {
 			}
 		}
 	}
+	s.spoolDir = spoolDir
 	switch {
 	case os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT") != "":
 		s.endpoint = os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT")
@@ -203,6 +205,7 @@ func run(args []string) int {
 		}
 	}
 	if !breaks["nostarted"] && !breaks["latestarted"] {
+		s.leaveDamage()
 		started()
 	}
 
@@ -259,6 +262,10 @@ func run(args []string) int {
 		if breaks["canary"] {
 			run.Attributes().PutStr("fake.task_len", task)
 		}
+		if breaks["foreignattr"] {
+			// Outside the tool's prefix, so only Weaver's live check sees it.
+			run.Attributes().PutStr("acme.undeclared", "x")
+		}
 		if breaks["unregistered"] {
 			run.Attributes().PutStr("fake.mystery", "x")
 		}
@@ -278,7 +285,10 @@ func run(args []string) int {
 	resource(rm.Resource())
 	m := rm.ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
 	m.SetName("fake.run.count")
+	m.SetUnit("{run}")
 	sum := m.SetEmptySum()
+	sum.SetIsMonotonic(true)
+	sum.SetAggregationTemporality(pmetric.AggregationTemporalityDelta)
 	dp := sum.DataPoints().AppendEmpty()
 	dp.SetTimestamp(pcommon.NewTimestampFromTime(end))
 	dp.SetIntValue(1)
@@ -310,4 +320,25 @@ func run(args []string) int {
 		return 1
 	}
 	return code
+}
+
+// leaveDamage, in the kill run only (the one with a turn delay), leaves what a kill leaves in a
+// spool file before the started event is written, so the kill cannot come first: with
+// FAKE_BREAK=tornlast a partial last line (what a kill in the middle of a write leaves), with
+// FAKE_BREAK=badline a complete line that is not JSON (what a batch written in several writes
+// leaves).
+func (s *sink) leaveDamage() {
+	if s.spoolDir == "" || os.Getenv("YNR_STUB_TURN_DELAY") == "" {
+		return
+	}
+	var body string
+	switch {
+	case breaks["tornlast"]:
+		body = `{"resourceLogs":[{"resource":{"attributes":[{"key":"service.na`
+	case breaks["badline"]:
+		body = `{"resourceLogs":[{"resource":{"attributes":[{"key":"service.na` + "\n"
+	default:
+		return
+	}
+	_ = os.WriteFile(filepath.Join(s.spoolDir, "fake-damage.open.jsonl"), []byte(body), 0o600)
 }

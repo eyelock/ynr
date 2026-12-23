@@ -130,10 +130,14 @@ brews:
       name: homebrew-tap
       token: "{{ .Env.GITHUB_TOKEN }}"
     directory: Formula
+    # GoReleaser renders the formula to dist/homebrew/Formula/ynr.rb but does not push it: it always
+    # writes a version line that brew audit rejects, so the release workflow strips that line and
+    # commits the formula to the tap itself (eyelock/actions/formula-version-strip).
+    skip_upload: true
     homepage: "https://github.com/eyelock/ynr"
     description: "Your named reporting: the observation plane for the ynh, ynm and ynf factory"
     license: "MIT"
     test: |
-      system "#{bin}/ynr", "version"
+      system bin/"ynr", "version"
     install: |
       bin.install "ynr"

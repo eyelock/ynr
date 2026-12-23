@@ -237,7 +237,7 @@ func TestCostByModel(t *testing.T) {
 			runSpan(traceB, "3333333333333333", "", "converged", "claude-haiku-4-5", 0.25, now.Add(-2*time.Hour)),
 		))
 	res := run(t, r, "cost", Params{})
-	want := []string{"claude-opus-5-5 2 3.75 2000 400", "claude-haiku-4-5 1 0.25 1000 200"}
+	want := []string{"(unknown) claude-opus-5-5 2 3.75 2000 400 <nil> <nil>", "(unknown) claude-haiku-4-5 1 0.25 1000 200 <nil> <nil>"}
 	if got := rows(res); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("cost = %v\nwant %v", got, want)
 	}

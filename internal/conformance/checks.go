@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -343,8 +344,12 @@ func (k *checker) rule5() {
 			}
 		}
 		switch {
-		case len(r.Torn()) > 0:
-			k.fail(5, name, "a spool file ends in a partial line: a batch is not one write", r.Torn()...)
+		case r.Spool.Malformed > 0:
+			// A kill can tear the one write in flight, which leaves a partial last line and
+			// nothing else. A complete line that does not parse is not that: the run saw only
+			// that it does not parse (not JSON, or JSON that is not an OTLP export request),
+			// so the detail says what was seen and names the split batch as one cause.
+			k.fail(5, name, fmt.Sprintf("%d complete spool line(s) do not parse; one possible cause is a batch written in several writes", r.Spool.Malformed))
 		case r.ExitedEarly && len(starts) == 0:
 			k.skip(5, name, "the scenario finished before a started event was seen, so there was nothing to kill mid-run")
 		case r.ExitedEarly:
@@ -354,7 +359,11 @@ func (k *checker) rule5() {
 		case len(starts) == 0:
 			k.fail(5, name, "killed mid-run, the spool holds no started event")
 		default:
-			k.pass(5, name, fmt.Sprintf("killed mid-run, %d started event(s) and no partial line in the spool", len(starts)))
+			detail := fmt.Sprintf("killed mid-run, %d started event(s) survived and every complete line parses", len(starts))
+			if t := r.Torn(); len(t) > 0 {
+				detail += fmt.Sprintf("; the write in flight was torn by the kill, which is expected (%s)", strings.Join(t, ", "))
+			}
+			k.pass(5, name, detail)
 		}
 	}
 }
@@ -626,7 +635,7 @@ func (k *checker) rule7() {
 	} else if checked == 0 {
 		k.skip(7, name+": records", "the tool wrote no name under its "+prefix+" prefix; names outside it need Weaver and the semantic conventions")
 	} else {
-		k.pass(7, name+": records", fmt.Sprintf("%d names under %s are all declared; names outside the prefix are not checked without Weaver", checked, prefix))
+		k.pass(7, name+": records", fmt.Sprintf("%d names under %s are all declared; names outside the prefix are checked by Weaver's live check when weaver is on the PATH", checked, prefix))
 	}
 
 	k.registryPrinted()
@@ -711,20 +720,43 @@ func (k *checker) registryPrinted() {
 	k.pass(7, name, "the printed registry has the names the registry files declare")
 }
 
-// weaver runs Weaver's registry check when weaver is on the PATH.
+// weaver runs Weaver's registry check on the tool's registry and then its live check of the
+// records the tool wrote, when weaver is on the PATH.
 func (k *checker) weaver() {
 	const name = "names: Weaver"
+	if k.o.NoWeaver {
+		k.skip(7, name, "skipped (Weaver switched off)")
+		return
+	}
 	path, err := exec.LookPath("weaver")
 	if err != nil {
 		k.skip(7, name, "skipped (weaver not on PATH)")
 		return
 	}
+	reg := k.f.Registry
+	if !filepath.IsAbs(reg) {
+		reg = filepath.Join(k.o.Dir, reg)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, path, "registry", "check", "-r", k.f.Registry).CombinedOutput()
+	out, err := exec.CommandContext(ctx, path, "registry", "check", "-r", reg).CombinedOutput()
 	if err != nil {
 		k.fail(7, name, "weaver registry check failed", excerpt(string(out)))
 		return
 	}
-	k.skip(7, name, "weaver registry check passed; weaver's live check of the records is not run by this version, ynr's own name check above covers the tool's prefix")
+	var lines [][]byte
+	for _, cp := range k.toolCaptures() {
+		lines = append(lines, cp.c.Lines...)
+	}
+	findings, sent, err := liveCheck(context.Background(), path, reg, k.f.Service, lines)
+	switch {
+	case err != nil:
+		k.fail(7, name+" live check", "weaver's live check could not run", excerpt(err.Error()))
+	case len(findings) > 0:
+		k.fail(7, name+" live check", fmt.Sprintf("weaver's live check found %d violation(s) in the tool's records", len(findings)), findings...)
+	case sent == 0:
+		k.fail(7, name+" live check", "weaver's live check ran but the tool wrote it no records to check")
+	default:
+		k.pass(7, name+" live check", fmt.Sprintf("weaver registry check passed, and weaver's live check found no violation in %d resource batch(es) of the tool's records", sent))
+	}
 }

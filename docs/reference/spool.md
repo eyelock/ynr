@@ -37,7 +37,7 @@ directory, is ignored and counted.
 | File | Holds |
 |---|---|
 | `serve.lock` | The pid and start time of the `ynr serve` that holds the spool. `ynr info` and `ynr doctor` read it. |
-| `positions.json` | How far each spool file has been committed, by the file's device and inode, so a rename does not lose the position. A damaged file means re-reading from the start. |
+| `positions.json` | How far each spool file has been committed, by its writer folder, its name without `.open.jsonl` or `.jsonl`, and its inode. A position survives the rename on close and a change of the volume's device number, which macOS can make at a reboot. A replaced file is read from the start. A damaged `positions.json` means re-reading from the start. |
 | `hot.duckdb`, `hot.duckdb.wal` | The hot tier's database (full build). A cache. |
 | `serve.sock` | The Unix socket that answers `ynr query` (full build). Under the temporary directory instead when the path is too long. |
 
@@ -72,6 +72,12 @@ package.
 | A flush to disk is abandoned after | 2 seconds |
 
 A line is written with one write call, so a batch already written survives the process being killed.
+A kill in the middle of a write can leave a partial last line in a file, and nothing else. The
+conformance kill run (rule 5) accepts that: a file whose last line is partial passes, with a note.
+It still fails a complete line that does not parse, and reports only that: the line is not JSON, or is
+JSON that is not an OTLP export request. One possible cause is a batch that went out in several
+writes; another is a writer that carried on past a torn one. A batch split into several writes and killed between
+them leaves a partial last line too, so the run cannot tell it from a torn single write.
 Files are created exclusively and never through a link planted at their name. Every error is swallowed
 and counted, and an exporter never returns one.
 

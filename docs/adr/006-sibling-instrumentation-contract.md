@@ -63,6 +63,10 @@ tool.
     `ynr conformance` checks this: rule 10's scrub check sends a fixture of vendor records carrying
     these keys through the relay and fails if any reaches the spool raw.
 
+    - **OpenCode is held to an allow-list** (amended 2026-12-22). Nearly all it sends holds paths
+      under the home folder, and one log record holds the command line, prompt included, so a strip
+      list cannot cover it. `ynr relay` keeps only the model call's span, with the listed
+      attributes, and drops its logs and metrics ([CLI reference](../reference/cli.md#ynr-relay)).
     - **Tool details only behind the strip list.** A vendor's tool-detail option (Claude Code's
       `OTEL_LOG_TOOL_DETAILS`) may be on only when its telemetry reaches the spool through
       `ynr relay`, never straight to a spool or a backend. It logs what a tool was asked to do, so
@@ -193,3 +197,42 @@ tool.
   which signal carries a name; the list was not re-probed against a live Claude Code for this
   change, so the item "check the attribute list against Claude Code's actual metrics" in
   ynr #162 stays open. Rollups already written keep what they held until re-rolled.
+- 2026-12-12: the rollup keeps an allowlist of data-point attributes, replacing the 2026-11-23
+  denylist (ynr #162, decided by the human). Only the named dimensions in `rollupAllowed`
+  (`internal/query/rollup_full.go`) are kept; anything else, an id or a new attribute not yet read,
+  is dropped from the daily and monthly rollup. Rollups already written keep their old ids until
+  re-rolled and are not rewritten. Checking the allowlist against Claude Code's actual metrics at
+  the pinned version is still open (ynw-p8t4i).
+- 2026-12-12: the allowlist checked against Claude Code (ynw-p8t4i, ynr #162; the human approved one
+  run of `scripts/probe-claude-code-otel.sh`, and it ran once). The only Claude Code installed was
+  2.1.346, not the pin 2.1.326, and no 2.1.326 binary was available, so this is a check at 2.1.346.
+  All 16 names in `rollupAllowed` were exported: `model`, `gen_ai.response.model`,
+  `gen_ai.request.model`, `gen_ai.system`, `gen_ai.provider.name`, `gen_ai.operation.name`, `type`,
+  `query_source`, `speed`, `effort`, `decision`, `source`, `tool_name`, `success`, `terminal.type`
+  and `permission_mode`; none was missing, so the list and its test are unchanged. The probe
+  collects names from metrics, logs and traces together and does not say which signal carried
+  each, so it shows each name exists, not that each is a metric data-point attribute; a name that is
+  not on a metric is simply never kept. Cardinality, read as a kind of work with few values: low for
+  `model`, `gen_ai.response.model`, `gen_ai.request.model` (a handful of models), `gen_ai.system`
+  and `gen_ai.provider.name` (one provider), `gen_ai.operation.name`, `type`, `speed`, `effort`,
+  `decision`, `source`, `success`, `terminal.type` and `permission_mode` (fixed small sets), and
+  `query_source` (a fixed set of kinds of query); `tool_name` is bounded but grows with the tools
+  installed (MCP tool names), so it is the one to watch, and it stays because it is a kind of work
+  and not an id. 23 names the probe saw are not on the attribute list (`gen_ai.usage.*` token
+  counts, `canonical_model`, `server.address`, `server.port`, `prompt_text`, `user_prompt`,
+  `response`, `full_command` and others); none is added to the allowlist, so each is dropped from
+  rollups, and adding them to the relay list (`claude-code-attributes.txt`) is a separate step
+  that comes with moving the pin.
+- 2026-12-14: the pin moved from Claude Code 2.1.326 to 2.1.347 (ynw-isro1, ynr #198, ynr #200). No
+  probe was run for this move: the 23 names added to `claude-code-attributes.txt` are the ones the
+  2026-12-12 probe (human-approved, run once, at 2.1.346) saw outside the list, and the 55 names added
+  after review are the ones a standing relay received from Claude Code 2.1.347 between 2026-12-13 and
+  2026-12-14 (names read from `ynr doctor`'s record of them). Each of those 55 was read by the shape of
+  its values in the real spool (type, length, how many distinct values; enum and count values only),
+  and none carries content. The list header says so. The relay now strips the content names itself
+  (`user_prompt`, `prompt_text`, `prompt`, `response`, `llm_request.context`, `full_command`,
+  `bash_argv0`, `gen_ai.tool.definitions`), so they are on the list and stripped. The probe is not yet
+  re-run at 2.1.347; it needs a human's approval, and the item stays open in ynr #162.
+- 2026-12-22: rule 10 holds OpenCode to an allow-list: the relay keeps the model call's span only and
+  drops its logs and metrics
+  ([ynr #214](https://github.com/eyelock/ynr/issues/214)).

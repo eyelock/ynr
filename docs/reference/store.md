@@ -68,7 +68,7 @@ of `records`, and when it was `compacted`.
 A part has one row for each record. For spans the columns are `record_id`, `time`, `end_time`,
 `duration_ms`, `trace_id`, `span_id`, `parent_span_id`, `name`, `kind`, `status`, `status_message`,
 then the promoted columns listed in [Named queries](named-queries.md#promoted-columns) (`service`,
-`item_key`, `step_id`, `run_id`, `lane`, `harness`, `focus`, `repo`, `outcome`, `actor`, `model`,
+`item_key`, `step_id`, `run_id`, `session_id`, `lane`, `harness`, `focus`, `repo`, `outcome`, `actor`, `model`,
 `provenance`, `collector_id`, `collector_instance`, `received_at`), `labels` (a map of the
 `ynh.label.<key>` resource attributes; a part written before it existed reads as NULL), `cost_usd`, `scope`, the `resource` and `attributes` as lists of
 key and value, and the batch `file` the record came from. Logs and metric points have the columns
@@ -100,17 +100,23 @@ A Parquet file for each day with a row for each item and step in each hour: `ite
 
 ### Rollups
 
-Daily and monthly aggregates of every metric by its attributes, less the identifying ones below, and
+Daily and monthly aggregates of every metric by its allowed attributes, and
 of every run (`ynh.run`) by lane, model, outcome, harness and repository, with run counts, cost and
 token totals. A day is rolled up by the hours it was received in, so a record is counted on one day.
 
-Rollups are kept 13 months, outside erasure, so identifying attributes on a data point are dropped
-from the rollup rows: `session.id`, `ynh.session.id`, `user.id`, `user.account_uuid`,
-`user.account_id`, `organization.id`, `gen_ai.conversation.id`, `event.timestamp`, `event.sequence`,
-and any name ending `.id`, `_id` or `.uuid`. The list is read from the pinned Claude Code attribute
-list, not re-probed against a live Claude Code
-([ADR-006](../adr/006-sibling-instrumentation-contract.md) has the history). Rollups written before
-this change keep what they held until their day is rolled up again.
+Rollups are kept 13 months, outside erasure, so a data-point attribute is a rollup dimension only if
+it is on the allowlist (`rollupAllowed` in `internal/query/rollup_full.go`): `model`,
+`gen_ai.response.model`, `gen_ai.request.model`, `gen_ai.system`, `gen_ai.provider.name`,
+`gen_ai.operation.name`, `type`, `query_source`, `speed`, `effort`, `decision`, `source`,
+`tool_name`, `success`, `terminal.type` and `permission_mode`. Every other attribute is dropped from
+the rollup rows: a session, account or request id, and an attribute nobody has read yet. A name is
+added to the list only once it has been read and found to be a kind of work with few values. The
+names come from the pinned Claude Code attribute list, and all 16 were seen exported by Claude Code
+2.1.346 (the pin is 2.1.347; the check is recorded in ADR-006, ynw-p8t4i,
+[ynr #162](https://github.com/eyelock/ynr/issues/162)).
+([ADR-006](../adr/006-sibling-instrumentation-contract.md) has the history.) Rollups written before
+this change keep the ids they were written with, under the old rule, until their day is rolled up
+again; they are not rewritten.
 
 A daily metric row carries a `series_start` column: the day its series started. The monthly rollup
 keeps each series' last day and sums them, telling series apart by their kept attributes and

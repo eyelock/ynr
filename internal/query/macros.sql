@@ -17,6 +17,32 @@ CREATE MACRO attr(l, key) AS list_filter(l, lambda a: a.k = key)[1].v;
 -- An attribute from the resource, where ynr stamps what a run's manifest says, else the record.
 CREATE MACRO pick(res, att, key) AS coalesce(attr(res, key), attr(att, key));
 
+-- A resource's attributes as a record's identity counts them: without what can differ between two
+-- reads of one line, so the line is one record wherever it is read. The received time differs each
+-- time ynr serve ships it, the provenance warning can, because a run folder's budget restarts with
+-- ynr serve, and a query reading the spool has no received time or collector to stamp. Sorted,
+-- because stamping and removing attributes can leave them in another order. A resource with no
+-- attributes counts as none: a null here would make the whole hash null, and every such record one.
+CREATE MACRO identity_attrs(l) AS
+  coalesce(list_sort(list_filter(l, lambda a: a.key NOT IN
+    ('ynr.received_at', 'ynr.provenance.warning', 'ynr.collector.id', 'ynr.collector.instance'))), []);
+
+-- The session a record belongs to: its own ynh.session.id before its resource's. A session launched
+-- from inside another inherits that one's OTEL_RESOURCE_ATTRIBUTES, and the launching session's
+-- relay stamps them too, so the resource of its ynh.session records names the session that launched it.
+CREATE MACRO session_of(res, att) AS coalesce(attr(att, 'ynh.session.id'), attr(res, 'ynh.session.id'));
+
+-- The session that launched a record's session: what ynh says, else the other id on the resource,
+-- which a nested launch inherits (see session_of).
+CREATE MACRO parent_session(res, att) AS
+  coalesce(attr(att, 'ynh.session.parent_id'), nullif(attr(res, 'ynh.session.id'), attr(att, 'ynh.session.id')));
+
+-- True for a record the vendor's own telemetry wrote, not one of ynh's or a sibling tool's: by its
+-- service.name, or its name where a record carries no service.
+CREATE MACRO vendor_record(service, name) AS coalesce(service IN ('claude-code', 'github-copilot'), false)
+  OR coalesce(starts_with(service, 'codex'), false)
+  OR coalesce(starts_with(name, 'claude_code.'), false) OR coalesce(starts_with(name, 'codex.'), false);
+
 -- OTLP JSON writes 64-bit integers as strings and enums as numbers, and readers accept either.
 CREATE MACRO otel_text(j) AS trim(j::VARCHAR, '"');
 CREATE MACRO otel_num(j) AS TRY_CAST(otel_text(j) AS DOUBLE);

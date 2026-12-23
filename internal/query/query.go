@@ -29,6 +29,12 @@ type Query struct {
 	Signals []string
 	// Indexed queries read only the hours the item index names for the item in Arg.
 	Indexed bool
+	// Mentions, where set, is text that every record the query uses carries, given its argument. A
+	// spool line without it cannot change the answer, so a direct read of the spool skips it unparsed.
+	Mentions func(arg string) string
+	// Lookback is how much further back than its window the query reads: a session still running in
+	// the window recorded its start before it.
+	Lookback time.Duration
 	// RollupSQL, where set, answers windows longer than LongRange from the rollups, over the
 	// views run_rollups and metric_rollups, in whole days. Days with no rollup yet are in the
 	// views too, computed from their records.
@@ -120,21 +126,38 @@ func (q *Query) Check(p Params) error {
 	return nil
 }
 
-// Catalogue is every named query. Runs are ynh.run spans, one per ynh agent run, whether a
-// factory or a person started it; ynf stamps the lane on a factory's.
+// The item events a seat's claim script emits (ynr #199), read like ynf.item.key: an item is the
+// span of time between a claim and its release or close, inside the run named by ynh.session.id.
+const (
+	EventItemClaimed  = "ynh.item.claimed"
+	EventItemReleased = "ynh.item.released"
+	EventItemClosed   = "ynh.item.closed"
+)
+
+// Catalogue is every named query. A run is a ynh.run span (one per ynh agent run, whether a
+// factory or a person started it; ynf stamps the lane on a factory's) or a ynh.session launch.
 var Catalogue = []Query{
 	{
 		Name:    "runs",
-		Help:    "runs by outcome for each lane (--lane or --label to pick)",
+		Help:    "runs by outcome for each lane, running sessions as (open) and quiet ones as (stale) (--lane or --label to pick)",
 		Since:   24 * time.Hour,
-		Signals: []string{store.Traces},
+		Signals: []string{store.Traces, store.Logs},
 		SQL: `
-SELECT coalesce(lane, '(by hand)') AS lane, coalesce(outcome, '(none)') AS outcome,
-       count(*) AS runs, round(median(duration_ms) / 1000, 1) AS median_s,
-       round(sum(cost_usd), 4) AS cost_usd, max(time) AS last
-FROM spans
-WHERE name = 'ynh.run' AND time >= $since AND time < $until AND ($lane = '' OR lane = $lane) AND labels_match(labels, $labels)
-GROUP BY ALL
+WITH ` + openRunsCTE + `, ` + endedRunsCTE + `, all_runs AS (
+  SELECT coalesce(lane, '(by hand)') AS lane, coalesce(outcome, '(none)') AS outcome,
+         count(*) AS runs, round(median(duration_ms) / 1000, 1) AS median_s,
+         round(sum(cost_usd), 4) AS cost_usd, max(time) AS last
+  FROM spans
+  WHERE name = 'ynh.run' AND time >= $since AND time < $until AND ($lane = '' OR lane = $lane) AND labels_match(labels, $labels)
+  GROUP BY ALL
+  UNION ALL
+  SELECT coalesce(lane, '(by hand)'), outcome, count(*), NULL::DOUBLE, NULL::DOUBLE, max(last_seen)
+  FROM open_state GROUP BY ALL
+  UNION ALL
+  SELECT coalesce(lane, '(by hand)'), outcome, count(*), round(median(duration_ms) / 1000, 1), NULL::DOUBLE, max(time)
+  FROM ended_runs GROUP BY ALL
+)
+SELECT * FROM all_runs
 ORDER BY lane, runs DESC, outcome`,
 		RollupSQL: `
 SELECT coalesce(lane, '(by hand)') AS lane, coalesce(outcome, '(none)') AS outcome,
@@ -146,46 +169,64 @@ ORDER BY lane, runs DESC, outcome`,
 	},
 	{
 		Name:    "recent",
-		Help:    "the latest runs, newest first, with their trace ids (--lane or --label to pick)",
+		Help:    "the latest runs, newest first, with their trace ids; a running session is (open), a quiet one (stale) (--lane or --label to pick)",
 		Since:   24 * time.Hour,
-		Signals: []string{store.Traces},
+		Signals: []string{store.Traces, store.Logs},
 		SQL: `
-SELECT time, coalesce(lane, '(by hand)') AS lane, item_key AS item, actor, coalesce(outcome, '(none)') AS outcome,
-       model, round(duration_ms / 1000, 1) AS duration_s, round(cost_usd, 4) AS cost_usd, trace_id
-FROM spans
-WHERE name = 'ynh.run' AND time >= $since AND time < $until AND ($lane = '' OR lane = $lane) AND labels_match(labels, $labels)
+WITH ` + openRunsCTE + `, ` + endedRunsCTE + `, all_runs AS (
+  SELECT time, coalesce(lane, '(by hand)') AS lane, item_key AS item, actor, coalesce(outcome, '(none)') AS outcome,
+         model, round(duration_ms / 1000, 1) AS duration_s, round(cost_usd, 4) AS cost_usd, trace_id
+  FROM spans
+  WHERE name = 'ynh.run' AND time >= $since AND time < $until AND ($lane = '' OR lane = $lane) AND labels_match(labels, $labels)
+  UNION ALL
+  SELECT started, coalesce(lane, '(by hand)'), item_key, actor, outcome, NULL, NULL::DOUBLE, NULL::DOUBLE, trace_id
+  FROM open_state
+  UNION ALL
+  SELECT time, coalesce(lane, '(by hand)'), item_key, actor, outcome, NULL, round(duration_ms / 1000, 1), NULL::DOUBLE, trace_id
+  FROM ended_runs
+)
+SELECT * FROM all_runs
 ORDER BY time DESC
 LIMIT 200`,
 	},
 	{
 		Name:    "items",
-		Help:    "the work items seen lately, most recent first, with their last outcome",
+		Help:    "the work items seen lately, most recent first, with their last outcome and how many times a seat claimed them",
 		Since:   7 * 24 * time.Hour,
-		Signals: []string{store.Traces},
+		Signals: []string{store.Traces, store.Logs},
 		SQL: `
+WITH seen AS (
+  SELECT item_key, lane, time, step_id, trace_id, outcome, NULL AS claim, NULL AS session_id
+  FROM spans WHERE item_key IS NOT NULL AND time >= $since AND time < $until AND ($lane = '' OR lane = $lane) AND labels_match(labels, $labels)
+  UNION ALL
+  SELECT item_key, lane, time, step_id, trace_id, outcome, event, session_id
+  FROM logs WHERE item_key IS NOT NULL AND event IN ('` + EventItemClaimed + `', '` + EventItemReleased + `', '` + EventItemClosed + `')
+    AND time >= $since AND time < $until AND ($lane = '' OR lane = $lane) AND labels_match(labels, $labels)
+)
 SELECT item_key AS item, any_value(lane) AS lane, min(time) AS first_seen, max(time) AS last_seen,
        count(DISTINCT step_id) AS steps, count(DISTINCT trace_id) AS traces,
-       arg_max(outcome, time) FILTER (WHERE outcome IS NOT NULL) AS last_outcome
-FROM spans
-WHERE item_key IS NOT NULL AND time >= $since AND time < $until AND ($lane = '' OR lane = $lane) AND labels_match(labels, $labels)
+       count(*) FILTER (WHERE claim = '` + EventItemClaimed + `') AS claims, count(DISTINCT session_id) AS sessions,
+       arg_max(coalesce(outcome, CASE claim WHEN '` + EventItemClosed + `' THEN 'closed' WHEN '` + EventItemReleased + `' THEN 'released' WHEN '` + EventItemClaimed + `' THEN 'claimed' END), time)
+         FILTER (WHERE outcome IS NOT NULL OR claim IS NOT NULL) AS last_outcome
+FROM seen
 GROUP BY item_key
 ORDER BY last_seen DESC
 LIMIT 200`,
 	},
 	{
 		Name:    "item",
-		Help:    "what happened to one work item, by its key: its steps, runs and events in order",
+		Help:    "what happened to one work item, by its key: its steps, runs, claims and events in order",
 		Arg:     "<item key>",
 		Indexed: true,
 		Since:   7 * 24 * time.Hour,
 		Signals: []string{store.Traces, store.Logs},
 		SQL: `
 SELECT time, 'span' AS record, name, service, actor, outcome, round(duration_ms, 1) AS duration_ms,
-       step_id, trace_id, span_id
+       step_id, trace_id, span_id, session_id AS session, harness AS seat
 FROM spans
 WHERE item_key = $arg AND time >= $since AND time < $until AND labels_match(labels, $labels)
 UNION ALL
-SELECT time, 'event', event, service, actor, outcome, NULL, step_id, trace_id, span_id
+SELECT time, 'event', event, service, actor, outcome, NULL, step_id, trace_id, span_id, session_id, harness
 FROM logs
 WHERE item_key = $arg AND event IS NOT NULL AND time >= $since AND time < $until AND labels_match(labels, $labels)
 ORDER BY time, record DESC, name`,
@@ -214,24 +255,22 @@ ORDER BY tree.path, t.span_id`,
 	},
 	{
 		Name:    "cost",
-		Help:    "what runs cost and the tokens they used, by model, as the runners reported it",
+		Help:    "what runs cost and the tokens they used, by seat and model: vendor spans summed into their run by ynh.session.id (--label wheelhouse:<name> or seat:<command> to pick)",
 		Since:   7 * 24 * time.Hour,
-		Signals: []string{store.Traces},
-		SQL: `
-SELECT coalesce(model, '(unknown)') AS model, count(*) AS runs,
-       round(sum(cost_usd), 4) AS cost_usd,
-       sum(TRY_CAST(attr(attributes, 'gen_ai.usage.input_tokens') AS BIGINT)) AS input_tokens,
-       sum(TRY_CAST(attr(attributes, 'gen_ai.usage.output_tokens') AS BIGINT)) AS output_tokens
-FROM spans
-WHERE name = 'ynh.run' AND time >= $since AND time < $until AND ($lane = '' OR lane = $lane) AND labels_match(labels, $labels)
-GROUP BY ALL
-ORDER BY cost_usd DESC NULLS LAST, model`,
+		Signals: []string{store.Traces, store.Logs},
+		SQL:     costSQL,
 		RollupSQL: `
-SELECT coalesce(model, '(unknown)') AS model, sum(runs) AS runs, round(sum(cost_usd), 4) AS cost_usd,
-       sum(input_tokens) AS input_tokens, sum(output_tokens) AS output_tokens
+SELECT '(all seats)' AS seat, coalesce(model, '(unknown)') AS model, sum(runs) AS runs, round(sum(cost_usd), 4) AS cost_usd,
+       sum(input_tokens) AS input_tokens, sum(output_tokens) AS output_tokens,
+       NULL::BIGINT AS cache_read_tokens, NULL::BIGINT AS cache_creation_tokens
 FROM run_rollups
 WHERE $lane = '' OR lane = $lane
 GROUP BY ALL
 ORDER BY cost_usd DESC NULLS LAST, model`,
 	},
+	sessionsQuery,
+	sessionQuery,
+	claudeSeats,
+	claudeSubagents,
+	claudeAccounts,
 }

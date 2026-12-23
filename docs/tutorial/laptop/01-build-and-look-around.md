@@ -86,7 +86,7 @@ warn  serve     no ynr serve holds the spool, so nothing is shipped
 ok    relay     no standing ynr relay writes into /Users/you/ynr-tutorial/state/ynr/spool/local
 ok    backlog   no spool to read
 ok    store     file:///Users/you/ynr-tutorial/data/ynr/store (0 rollup files)
-warn  queries   no hot tier answering: ynr query reads the store directly, and needs the full build
+warn  queries   no hot tier answering: ynr query reads the store and the spool itself, and needs the full build
 ```
 
 `doctor` only reads; it starts and changes nothing. It exits 1 while any line says `warn` or
