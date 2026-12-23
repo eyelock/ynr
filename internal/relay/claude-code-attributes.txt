@@ -9,6 +9,9 @@
 # name's values were checked by shape (type, length, how many distinct) in the real spool: no value
 # was read as text for a name that is not an enum or a count. See ADR-006, 2026-12-14.
 #
+# skill_name, the skill on a Skill call's claude_code.tool span, was read on 2026-12-23 from one
+# Claude Code 2.1.357 run with OTEL_LOG_TOOL_DETAILS=1 (ynr #235).
+#
 # Being on this list means the name has been seen and read, not that it is safe: tool_input and
 # tool_parameters are on the list and are stripped by the relay (Stripped in scrub.go). So are the
 # names that carry content (user_prompt, prompt_text, prompt, response, llm_request.context,
@@ -160,6 +163,7 @@ session.id
 session_files_deleted
 skill.name
 skill.source
+skill_name
 skill_path_count
 source
 span.type

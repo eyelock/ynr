@@ -271,10 +271,46 @@ its row in [`sessions`](#sessions). The answer is never cut.
 | `record` | `span` or `event`. |
 | `name`, `service` | What it is and what wrote it. |
 | `session`, `seat` | The session and seat it belongs to: another's for the start of a session this one launched. |
-| `detail` | The tool, skill or model it names, if any. |
+| `detail` | The tool or model it names, if any; for a Claude Code `Skill` call, the skill. |
 | `outcome`, `status`, `duration_ms` | How it went. |
 | `item` | The item it names, if any. |
 | `trace_id`, `span_id` | The ids. |
+| `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_creation_tokens`, `cost_usd` | What one request used and cost, on one row of each request: see [what a request cost](#what-a-request-cost). |
+| `model` | The model the record names. |
+| `tool_name` | The tool (`tool_name`, else `gen_ai.tool.name`). |
+| `skill_name` | The skill (`skill.name`, else `skill_name`). |
+| `agent_name` | The agent or subagent (`agent.name`, else `agent_name`, `agent_type` or `subagent_type`). On a Claude Code `Agent` call it is the subagent being started. |
+| `success` | `true` or `false`, where the record says. |
+| `tool_use_id` | The tool call (`tool_use_id`, else `call_id` or `gen_ai.tool.call.id`): the records of one call share it. |
+| `request_id` | The model request (`request_id`): a tool call's events carry the id of the request that asked for it. |
+
+A column is empty where the record does not carry it. A skill or subagent name is only as good as what
+the vendor records ([ynh #1375](https://github.com/eyelock/ynh/issues/1375)).
+
+### What a request cost
+
+A Claude Code request is recorded twice, as a `claude_code.llm_request` span and as an `api_request`
+event. As [`sessions`](#sessions) does, each of the five figures is taken from one place for the whole
+session (the spans, else the events, else the `ynh.run` span) and is empty on the other rows, so each
+column adds up to the session's total. `sessions` totals input and output tokens and cost; the cache
+columns follow the same rule. Claude Code names the skill and subagent of a request on the event
+only, so the span takes them from the event with its `request_id`. Claude Code can name a skill on
+every request after the one that used it.
+
+On a Claude Code span `input_tokens` includes the cache reads and cache writes
+(`gen_ai.usage.input_tokens`), so `cache_read_tokens` and `cache_creation_tokens` overlap it. Where
+the figures come from its `api_request` events, `input_tokens` does not include them.
+
+### What other vendors leave empty
+
+| Vendor | Filled | Empty |
+|---|---|---|
+| Codex | `model`, `tool_name`, `agent_name` (`/root` for its main agent), `success`, `tool_use_id` | the tokens and cost columns, `skill_name`, `request_id` |
+| Copilot CLI | `model`, `tool_name`, `tool_use_id` | the tokens and cost columns, `skill_name`, `agent_name`, `success`, `request_id` |
+| OpenCode | `model` | every other new column: the relay keeps its model calls only, and their tokens and cost are not read by this query |
+
+Seen with Codex 0.177.1 and Copilot CLI 1.0.129 running one shell command. Their tokens are not read
+by `sessions` either.
 
 Neither query shows a prompt, a response or a tool's input or output. Memory calls appear in a
 session only where ynm's records carry its `ynh.session.id`.
