@@ -153,7 +153,7 @@ func RunWith(ctx context.Context, r store.Reader, spool SpoolReader, q *Query, p
 	combined := combinedSQL(files.Parts)
 	if len(unshipped.Batches) > 0 {
 		// The spool's records are read once into tables, not again at every place a query names
-		// them, which keeps a day's answer quick.
+		// them, which makes the answer quicker.
 		combined = strings.ReplaceAll(combined, "CREATE OR REPLACE VIEW ", "CREATE OR REPLACE TABLE ")
 	}
 	setup := macroSQL() + batchSQL(files.Batches) + combined
