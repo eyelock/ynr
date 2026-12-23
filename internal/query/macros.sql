@@ -21,10 +21,11 @@ CREATE MACRO pick(res, att, key) AS coalesce(attr(res, key), attr(att, key));
 -- reads of one line, so the line is one record wherever it is read. The received time differs each
 -- time ynr serve ships it, the provenance warning can, because a run folder's budget restarts with
 -- ynr serve, and a query reading the spool has no received time or collector to stamp. Sorted,
--- because stamping and removing attributes can leave them in another order.
+-- because stamping and removing attributes can leave them in another order. A resource with no
+-- attributes counts as none: a null here would make the whole hash null, and every such record one.
 CREATE MACRO identity_attrs(l) AS
-  list_sort(list_filter(l, lambda a: a.key NOT IN
-    ('ynr.received_at', 'ynr.provenance.warning', 'ynr.collector.id', 'ynr.collector.instance')));
+  coalesce(list_sort(list_filter(l, lambda a: a.key NOT IN
+    ('ynr.received_at', 'ynr.provenance.warning', 'ynr.collector.id', 'ynr.collector.instance'))), []);
 
 -- The session a record belongs to: its own ynh.session.id before its resource's. A session launched
 -- from inside another inherits that one's OTEL_RESOURCE_ATTRIBUTES, and the launching session's
