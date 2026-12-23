@@ -206,8 +206,8 @@ Ordered by cost, highest first.
 
 OpenCode 2.5.1's session-title model call makes no `SessionStep.attempt` span, so its tokens and cost
 are missing. An attempt that failed has a span with no usage, which adds nothing.
-Its `input_tokens` include its cache reads, so `input_tokens` and `cache_read_tokens` overlap for
-OpenCode.
+Its `input_tokens` include its cache reads and its cache writes, so for OpenCode both
+`cache_read_tokens` and `cache_creation_tokens` overlap `input_tokens`.
 
 ## sessions
 
