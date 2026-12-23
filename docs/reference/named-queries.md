@@ -21,6 +21,8 @@ A **step** is identified by `ynf.step.id`, an **item** by `ynf.item.key`, and a 
 | [`cost`](#cost) | none | 7 days | traces | none |
 | [`sessions`](#sessions) | none | 1 day | traces, logs, metrics | none |
 | [`session`](#session) | `<session id>` | 7 days | traces, logs | none |
+| [`session-attributes`](#session-attributes-and-span-attributes) | `<session id>` | 7 days | traces, logs, metrics | none |
+| [`span-attributes`](#session-attributes-and-span-attributes) | `<trace id>/<span id>` | 7 days | traces | none |
 | [`seats`](#seats) | none | 7 days | metrics, with logs and traces to name the seat | none |
 | [`subagents`](#subagents) | none | 7 days | logs, with traces to name the seat | none |
 | [`accounts`](#accounts) | none | 7 days | metrics, with logs and traces | none |
@@ -28,9 +30,9 @@ A **step** is identified by `ynf.step.id`, an **item** by `ynf.item.key`, and a 
 `--since` is a duration back from now (`24h`, `7d`) or an RFC 3339 time; `--until` is a time and
 defaults to now. `--since` must be before `--until`. A query that takes an argument needs it, and a
 query that does not take one refuses it. `--lane` narrows `runs`, `recent`, `items`, `cost`, `sessions`, `seats`, `subagents` and `accounts` to one
-lane id; `item`, `trace` and `session` ignore it. `--label key:value`, repeatable, keeps only runs whose
+lane id; `item`, `trace`, `session`, `session-attributes` and `span-attributes` ignore it. `--label key:value`, repeatable, keeps only runs whose
 [labels](#promoted-columns) include every one given (so two labels combine with AND): it narrows `runs`,
-`recent`, `items`, `item`, `cost`, `sessions`, `session`, `seats`, `subagents` and `accounts`, and `trace` ignores it. It travels to `ynr serve` and `ynr central`
+`recent`, `items`, `item`, `cost`, `sessions`, `session`, `session-attributes`, `span-attributes`, `seats`, `subagents` and `accounts`, and `trace` ignores it. It travels to `ynr serve` and `ynr central`
 like `--lane`. `runs` and `cost` over more than 7 days read rollups, which keep no labels, so a label
 with such a window is refused; narrow the window.
 
@@ -320,6 +322,40 @@ by `sessions` either.
 
 Neither query shows a prompt, a response or a tool's input or output. Memory calls appear in a
 session only where ynm's records carry its `ynh.session.id`.
+
+## session-attributes and span-attributes
+
+Records whole: every attribute, of the resource and of the record, as stored. `session-attributes`
+takes a `ynh.session.id` and answers with that session's spans, log records and metric points,
+oldest first. `span-attributes` takes a trace id and a span id joined by `/` and answers with that
+span. Neither has a row limit. They are read from the spool and from the store alike.
+
+```
+ynr query session-attributes <session id> --format json
+ynr query span-attributes <trace id>/<span id> --format json
+```
+
+| Column | Meaning |
+|---|---|
+| `time` | When the record happened. A span's is its start. |
+| `record` | `span`, `log` or `metric`. |
+| `name`, `service` | The span's name, the log record's event name or the metric's name, and what wrote it. |
+| `session` | The record's `ynh.session.id`. |
+| `trace_id`, `span_id` | The ids, where the record has them. A metric point has none. |
+| `resource` | The resource's attributes, as a JSON object. |
+| `attributes` | The record's own attributes, as a JSON object. |
+
+Every attribute value is a string: a number or a boolean as written (`"12"`, `"true"`), an array or
+a map as JSON text. A key recorded twice keeps its first value. Attributes `ynr serve` stamps, such
+as `ynr.provenance`, are in `resource`.
+
+They return what is stored and no more. A vendor's record that came through
+[`ynr relay`](cli.md#ynr-relay) was scrubbed before it was written, so what the relay strips is not
+there; a record written to the spool by other means is returned as it was written. An erased handle
+in `user.name` reads as `(erased)`. Unlike the other queries, these can show what a person or a
+model wrote, where a record stores it in an attribute. A log record's body, and the attributes of a
+scope, a span event or a span link, are not returned. A session launched by this one has its own
+id: ask for it by that id.
 
 ## Claude Code's own records
 
