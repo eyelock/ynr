@@ -3,8 +3,15 @@
 package query
 
 import (
+	"context"
+	"database/sql"
+	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
+
+	"go.opentelemetry.io/collector/pdata/pmetric"
 
 	"github.com/eyelock/ynr/internal/store"
 )
@@ -130,4 +137,148 @@ func TestOpenRunStaleWithoutAnyVendorSpan(t *testing.T) {
 	if len(res.Rows) != 1 || res.Rows[0][col(t, res, "outcome")] != OutcomeStale {
 		t.Fatalf("recent = %v", rows(res))
 	}
+}
+
+// A session launched from inside another carries the launching session's id on its resource (an
+// inherited OTEL_RESOURCE_ATTRIBUTES, or that session's relay) and its own on the record. It is its
+// own session: it is counted, its own span closes it, and its own vendor spans keep it open.
+func TestNestedSessionIsNotItsParent(t *testing.T) {
+	r := openStore(t)
+	inherited := map[string]any{"service.name": "ynh", "ynh.session.id": "desk"}
+	started := func(id string, at time.Time) []byte {
+		return eventLine(t, "ynh.session.started", at, inherited, map[string]any{"ynh.session.id": id, "ynh.harness.name": "seat-" + id})
+	}
+	at, early := now.Add(-20*time.Minute), now.Add(-2*time.Hour)
+	ship(t, r, store.Logs, early, "local.a", started("busy", early))
+	ship(t, r, store.Logs, at, "local.a", started("desk", at), started("done", at))
+	ended := span{trace: traceA, id: "cccccccccccccccc", name: "ynh.session", start: at, dur: time.Minute, res: inherited,
+		attrs: map[string]any{"ynh.session.id": "done", "ynh.session.outcome": "exited", "ynh.harness.name": "seat-done"}}
+	request := span{trace: traceA, id: "dddddddddddddddd", name: "claude_code.llm_request", start: now.Add(-time.Minute), dur: time.Second,
+		res: inherited, attrs: map[string]any{"ynh.session.id": "busy"}}
+	ship(t, r, store.Traces, now.Add(-time.Minute), "local.a", traceLine(t, ended, request))
+
+	res := run(t, r, "recent", Params{})
+	got := map[string]string{}
+	for _, row := range res.Rows {
+		started := row[col(t, res, "time")].(time.Time)
+		got[started.Format("15:04")+" "+row[col(t, res, "outcome")].(string)] = ""
+	}
+	want := []string{early.Format("15:04") + " " + OutcomeOpen, at.Format("15:04") + " " + OutcomeOpen, at.Format("15:04") + " exited"}
+	if len(res.Rows) != len(want) {
+		t.Fatalf("recent = %v, want %v", rows(res), want)
+	}
+	for _, w := range want {
+		if _, ok := got[w]; !ok {
+			t.Errorf("recent = %v, want one %q", rows(res), w)
+		}
+	}
+	// Which session is still open, not only how many: the desk is, though a session it launched ended.
+	q := &Query{Name: "open", Signals: []string{store.Logs, store.Traces}, Since: 24 * time.Hour,
+		SQL: "WITH " + openRunsCTE + " SELECT sid, seat, outcome FROM open_state ORDER BY sid"}
+	if got := rows(run2(t, r, q)); len(got) != 2 || got[0] != "busy seat-busy (open)" || got[1] != "desk seat-desk (open)" {
+		t.Fatalf("open sessions = %v", got)
+	}
+}
+
+// The seat a nested session's records are counted under is its own, whether its start or its end
+// names it, and two sessions one desk launched are two runs.
+func TestNestedSessionsCountUnderTheirOwnSeat(t *testing.T) {
+	r := openStore(t)
+	d := now.Add(-time.Hour)
+	inherited := map[string]any{"ynh.session.id": "desk"}
+	own := func(id string, more map[string]any) map[string]any {
+		out := map[string]any{"ynh.session.id": id}
+		for k, v := range more {
+			out[k] = v
+		}
+		return out
+	}
+	usage := map[string]any{"model": "m", "input_tokens": 10, "output_tokens": 1, "cost_usd": 0.5, "duration_ms": 1000}
+	request := func(id, sid string) span {
+		return span{trace: traceA, id: id, name: "claude_code.llm_request", start: d, dur: time.Second, res: inherited, attrs: own(sid, usage)}
+	}
+	named := map[string]any{"ynh.harness.name": "worker"}
+	// One is named by its start only, still running; the other by its end only.
+	ship(t, r, store.Logs, d, "local.a",
+		eventLine(t, "ynh.session.started", d, inherited, own("desk", map[string]any{"ynh.harness.name": "desk"})),
+		eventLine(t, "ynh.session.started", d, inherited, own("child-a", named)),
+		eventLine(t, "api_request", d, inherited, own("child-a", usage)),
+		eventLine(t, "api_request", d.Add(time.Second), inherited, own("child-b", usage)))
+	ship(t, r, store.Traces, d, "local.a", traceLine(t,
+		span{trace: traceB, id: "cccccccccccccccc", name: "ynh.session", start: d, dur: time.Minute, res: inherited, attrs: own("child-b", named)},
+		request("1111111111111111", "desk"), request("2222222222222222", "child-a"), request("3333333333333333", "child-b")))
+	delta := pmetric.AggregationTemporalityDelta
+	ship(t, r, store.Metrics, d, "local.a",
+		usageLine(t, "claude_code.cost.usage", delta, 1, d, d, inherited, own("child-a", nil)),
+		usageLine(t, "claude_code.cost.usage", delta, 2, d, d, inherited, own("child-b", nil)))
+
+	if got := rows(run(t, r, "cost", Params{})); fmt.Sprint(got) != "[worker m 2 1 20 2 <nil> <nil> desk m 1 0.5 10 1 <nil> <nil>]" {
+		t.Errorf("cost = %v", got)
+	}
+	cell := func(query, seat, column string) any {
+		res := run(t, r, query, Params{})
+		for _, row := range res.Rows {
+			if row[col(t, res, "seat")] == seat {
+				return row[col(t, res, column)]
+			}
+		}
+		t.Errorf("%s has no %s: %v", query, seat, rows(res))
+		return nil
+	}
+	if got := cell("seats", "worker", "cost_usd"); got != 3.0 {
+		t.Errorf("seats cost = %v, want 3", got)
+	}
+	if got := cell("subagents", "worker", "cost_usd"); got != 1.0 {
+		t.Errorf("subagents cost = %v, want 1", got)
+	}
+}
+
+// A part compacted by v0.6.0 or earlier holds a nested session's parent as its session_id. It reads
+// as the session's own, as a batch of the same records does.
+func TestAnOldPartsNestedSessionIsItsOwn(t *testing.T) {
+	ctx := context.Background()
+	r := openStore(t)
+	hour := now.Truncate(time.Hour).Add(-3 * time.Hour)
+	claimed := func(sid string) []byte {
+		return eventLine(t, "ynh.item.claimed", hour.Add(5*time.Minute), map[string]any{"ynh.session.id": "desk"},
+			map[string]any{"ynh.session.id": sid, "ynh.item.key": "bead-1"})
+	}
+	ship(t, r, store.Logs, hour.Add(10*time.Minute), "local.a", claimed("desk"), claimed("child"))
+	bothClaims := func(from string) {
+		t.Helper()
+		res := run(t, r, "item", Params{Arg: "bead-1"})
+		got := map[any]bool{}
+		for _, row := range res.Rows {
+			got[row[col(t, res, "session")]] = true
+		}
+		if len(res.Rows) != 2 || !got["desk"] || !got["child"] {
+			t.Fatalf("item from %s = %v, want the desk's claim and the child's", from, rows(res))
+		}
+	}
+	bothClaims("a batch")
+	if n := compact(t, r, hour.Add(time.Hour+11*time.Minute)); n != 1 {
+		t.Fatalf("compacted %d hours, want 1", n)
+	}
+	part := store.PartKey(store.Logs, hour, 1)
+	path, err := r.Local(ctx, part)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(t.TempDir(), "old.parquet")
+	db, err := sql.Open("duckdb", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.ExecContext(ctx, "COPY (SELECT * REPLACE ('desk' AS session_id) FROM read_parquet("+literal(path)+")) TO "+literal(old)+" (FORMAT parquet)"); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Replace(ctx, part, data); err != nil {
+		t.Fatal(err)
+	}
+	bothClaims("an old part")
 }

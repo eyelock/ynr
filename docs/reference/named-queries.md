@@ -260,7 +260,7 @@ a tool has its own name for the same thing, the first one present wins.
 |---|---|
 | `service` | `service.name` |
 | `item_key` | `ynf.item.key`, else `ynh.item.key` |
-| `session_id` | `ynh.session.id` |
+| `session_id` | `ynh.session.id`, the record's own before its resource's: a session launched from inside another carries that one's id on its resource |
 | `step_id` | `ynf.step.id` |
 | `run_id` | `ynf.run.id` |
 | `lane` | `ynf.lane` |

@@ -65,7 +65,7 @@ var promoted = []struct {
 }{
 	{"service", []string{"service.name"}},
 	{"item_key", []string{"ynf.item.key", "ynh.item.key"}},
-	{"session_id", []string{"ynh.session.id"}},
+	{"session_id", nil}, // session_of: the record's own id first
 	{"step_id", []string{"ynf.step.id"}},
 	{"run_id", []string{"ynf.run.id"}},
 	{"lane", []string{"ynf.lane"}},
@@ -89,6 +89,9 @@ func promotedSQL() string {
 			picks = append(picks, "pick(resource, attributes, "+literal(k)+")")
 		}
 		expr := "coalesce(" + strings.Join(picks, ", ") + ")"
+		if p.column == "session_id" {
+			expr = "session_of(resource, attributes)"
+		}
 		if p.column == "received_at" {
 			expr = "TRY_CAST(" + expr + " AS TIMESTAMP)" // a time like time, not text
 		}
@@ -165,9 +168,11 @@ func combinedSQL(parts map[string][]string) string {
 }
 
 // maskedParquet reads compacted parts with erased handles masked: a part written before a handle
-// was erased still holds it until its hour is compacted again.
+// was erased still holds it until its hour is compacted again. The session id is worked out again
+// too: parts written up to v0.6.0 hold the resource's, which for a nested session is its parent's.
 func maskedParquet(files []string) string {
 	return "SELECT * REPLACE (mask_attrs(resource) AS resource, mask_attrs(attributes) AS attributes, " +
+		"session_of(resource, attributes) AS session_id, " +
 		"CASE WHEN erased(actor) THEN '" + Erased + "' ELSE actor END AS actor) FROM " + parquet(files)
 }
 
