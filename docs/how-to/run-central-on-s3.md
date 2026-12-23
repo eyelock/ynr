@@ -55,7 +55,7 @@ Everything in `--state` can be deleted and rebuilt from the bucket. You can run 
 take a lease in the bucket before compacting an hour, so they never compact the same hour together.
 
 Keep `ynr central` running under whatever supervises your processes: it runs in the foreground and
-stops on Ctrl-C or `SIGTERM`.
+stops on Ctrl-C or `SIGTERM`. A hang-up (`SIGHUP`) ends it too, unless it was started under `nohup`.
 
 ## Ask it
 
@@ -71,7 +71,8 @@ path is too long for a Unix socket, both put it under the temporary directory, u
 from the folder's absolute path, so you need no `--socket`; the startup line says where it is.
 (They must see the same temporary directory, so the same `TMPDIR`.) `YNR_CENTRAL_SOCKET` sets the
 socket for both. With neither, and no central answering, `ynr query` reads the store named by
-`--store` or `YNR_STORE` directly.
+`YNR_STORE` itself and adds what this machine's spool has not yet shipped. `--store` reads the
+store it names alone, without asking a central.
 
 ## Try it against MinIO
 

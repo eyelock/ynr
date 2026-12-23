@@ -248,7 +248,7 @@ func checkQueries(ctx context.Context, root string) check {
 	case err == nil:
 		return check{"queries", statusOK, "ynr serve answers ynr query from its hot tier"}
 	case errors.Is(err, query.ErrNoServer):
-		return check{"queries", statusWarn, "no hot tier answering: ynr query reads the store directly, and needs the full build"}
+		return check{"queries", statusWarn, "no hot tier answering: ynr query reads the store and the spool itself, and needs the full build"}
 	}
 	return check{"queries", statusWarn, err.Error()}
 }

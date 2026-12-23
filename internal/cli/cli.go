@@ -97,8 +97,8 @@ ynr serve still ships everything.
 
 ynr telemetry registry prints the names ynr itself writes, as every YN tool prints its own.
 
-ynr query with no name lists the named queries. It reads the store directly and needs the full
-build, which includes DuckDB.
+ynr query with no name lists the named queries. With no server to ask, it reads the store and the
+spool itself, which needs the full build: it includes DuckDB.
 
 ynr serve ships to a store, by default a folder on this machine, and optionally also forwards to
 an OTLP/HTTP endpoint. --store "" ships only to the upstream. In the full build it also keeps the

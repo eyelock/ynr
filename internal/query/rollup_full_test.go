@@ -106,7 +106,7 @@ func TestAYearOfCostReadsOnlyTheRollups(t *testing.T) {
 	// A metric's monthly total sums a delta metric's days and takes a cumulative metric's last.
 	q := &Query{Name: "metrics", Since: 365 * 24 * time.Hour, Signals: []string{store.Metrics},
 		RollupSQL: `SELECT name, sum(total) FROM metric_rollups WHERE day = DATE '2026-09-01' GROUP BY name ORDER BY name`}
-	mres, err := runRollups(ctx, r, q, Params{Since: now.Add(-365 * 24 * time.Hour), Until: now})
+	mres, err := runRollups(ctx, r, Unshipped{}, q, Params{Since: now.Add(-365 * 24 * time.Hour), Until: now})
 	if err != nil {
 		t.Fatal(err)
 	}

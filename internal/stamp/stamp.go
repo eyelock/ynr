@@ -5,6 +5,7 @@ package stamp
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -72,6 +73,25 @@ func ParseManifest(b []byte, runID string) (*Manifest, bool) {
 		return nil, false
 	}
 	return &m, true
+}
+
+// ReadManifest returns the manifest of a run's folder, or the warning to record without one. Other
+// writers have neither.
+func ReadManifest(root string, w spool.Writer) (*Manifest, string) {
+	if w.Class != spool.Run {
+		return nil, ""
+	}
+	b, err := spool.ReadManifest(root, w.Name)
+	switch {
+	case errors.Is(err, spool.ErrRejected):
+		return nil, BadManifest
+	case err != nil:
+		return nil, NoManifest
+	}
+	if m, ok := ParseManifest(b, w.Name); ok {
+		return m, ""
+	}
+	return nil, BadManifest
 }
 
 // Warnings recorded in ynr.provenance.warning.

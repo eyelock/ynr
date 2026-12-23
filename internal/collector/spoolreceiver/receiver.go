@@ -5,7 +5,6 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
-	"errors"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -355,19 +354,7 @@ func (r *spoolReceiver) manifest(w spool.Writer) manifestResult {
 		return mr
 	}
 	var mr manifestResult
-	b, err := spool.ReadManifest(r.cfg.Root, w.Name)
-	switch {
-	case err != nil && errors.Is(err, spool.ErrRejected):
-		mr.warning = stamp.BadManifest
-	case err != nil:
-		mr.warning = stamp.NoManifest
-	default:
-		if m, ok := stamp.ParseManifest(b, w.Name); ok {
-			mr.m = m
-		} else {
-			mr.warning = stamp.BadManifest
-		}
-	}
+	mr.m, mr.warning = stamp.ReadManifest(r.cfg.Root, w)
 	r.manifests[w.Name] = mr
 	return mr
 }

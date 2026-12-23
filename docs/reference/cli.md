@@ -154,7 +154,8 @@ ynr relay --spool <writer folder> [--listen 127.0.0.1:0] [--format text|json]
 
 Prints its OTLP/HTTP endpoint as its first line of output, then runs until stopped (Ctrl-C,
 `SIGTERM`, or with `--exit-on-stdin-eof` its standard input closing), flushing what it received. On
-exit it prints a line on stderr counting what it accepted, refused and stripped.
+exit it prints a line on stderr counting what it accepted, refused and stripped. A hang-up (`SIGHUP`) ends
+it at once, without a flush or that line, unless it was started under `nohup`.
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -297,15 +298,16 @@ before or after the flags.
 | `--until` | now | The end of the window, the same way. |
 | `--lane` | all | Only this lane's records, where the query takes one. |
 | `--label` | none | Only runs carrying this [run label](../adr/006-sibling-instrumentation-contract.md), written `key:value` (`wheelhouse:ynw`). Repeat it to require several: every one must match. A label that breaks rule 10's grammar is refused (exit 2). Refused too for `runs` and `cost` over a window longer than 7 days, which read rollups that keep no labels. Applies to `runs`, `recent`, `items`, `item`, `cost`, `seats`, `subagents` and `accounts`; `trace` ignores it. |
-| `--format` | `text` | `text` or `json`: `query`, `since`, `until`, `columns` and `rows`. |
-| `--spool` | the spool root | The spool root of the `ynr serve` to ask. `YNR_SPOOL_ROOT`. |
+| `--format` | `text` | `text` or `json`, a [versioned contract](named-queries.md#json-answers). |
+| `--spool` | the spool root | The spool root of the `ynr serve` to ask, and to [read when no server answers](named-queries.md#what-is-read). `YNR_SPOOL_ROOT`. |
 | `--socket` | none | The Unix socket of the `ynr central` to ask. Without it, `ynr query` asks the `ynr central` whose state folder is `YNR_CENTRAL_STATE` (default `$XDG_STATE_HOME/ynr/central`), at the same default socket central derives, however long that folder's path. `YNR_CENTRAL_SOCKET`. |
-| `--store` | the laptop folder store | Read this store directly, instead of asking a server. `YNR_STORE`. |
+| `--store` | the laptop folder store | Read only this store, instead of asking a server or reading the spool. `YNR_STORE`. |
 | `--erase` | none | A file of handles to mask, for a direct read. `YNR_ERASE`. |
 
 Where the answer comes from, in order: if `--store` is given, the store is read directly; otherwise
 the server at `--socket` is asked, or else the `ynr serve` on `--spool` and then the `ynr central` on the default state folder; and if none answers,
-the store is read directly. A given `--socket` that nothing answers is an error (exit 20), not a
+the store and the [unshipped spool](named-queries.md#what-is-read) are read directly. `YNR_STORE` set in the environment
+does not turn the spool off; only the `--store` flag does. A given `--socket` that nothing answers is an error (exit 20), not a
 fallback. The slim build can only ask a running full `ynr serve`.
 
 Exit 2 for an unknown query, a missing argument, an argument to a query that takes none, or a bad
