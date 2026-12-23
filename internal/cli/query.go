@@ -283,6 +283,10 @@ func text(v any) string {
 		return strconv.FormatFloat(x, 'f', -1, 64)
 	case float32:
 		return strconv.FormatFloat(float64(x), 'f', -1, 32)
+	case map[string]any:
+		if b, err := json.Marshal(x); err == nil {
+			return string(b)
+		}
 	case string:
 		// Times come back from ynr serve as RFC 3339 text.
 		if t, err := time.Parse(time.RFC3339Nano, x); err == nil && strings.Contains(x, "T") {
