@@ -200,19 +200,28 @@ func (h *Hot) insert(ctx context.Context, signal string, keys []string, now time
 	}
 	stmt := fmt.Sprintf(`INSERT INTO %s BY NAME
 SELECT * FROM %s b
-WHERE (b.time IS NULL OR b.time >= $since)
-  AND NOT EXISTS (SELECT 1 FROM %s t WHERE t.record_id = b.record_id)`, sig.table, src, sig.table)
+WHERE (b.time IS NULL OR %s >= $since)
+  AND NOT EXISTS (SELECT 1 FROM %s t WHERE t.record_id = b.record_id)`, sig.table, src, lastAt(sig.table, "b."), sig.table)
 	if _, err := conn.ExecContext(ctx, stmt, sql.Named("since", now.Add(-h.window))); err != nil {
 		return fmt.Errorf("hot tier: reading %d %s batches: %w", len(keys), signal, err)
 	}
 	return nil
 }
 
+// lastAt is when a record of the table was last current, which is what the window is measured by.
+// A span's time is its start, so a long one (a ynh.session) is held until it ends out of the window.
+func lastAt(table, prefix string) string {
+	if table != "spans" {
+		return prefix + "time"
+	}
+	return "greatest(" + prefix + "time, " + prefix + "end_time)"
+}
+
 // evict drops records older than the window, and forgets batch files received before it.
 func (h *Hot) evict(ctx context.Context, now time.Time) error {
 	cut := now.Add(-h.window)
 	for _, table := range []string{"spans", "logs", "metric_points"} {
-		if _, err := h.db.ExecContext(ctx, "DELETE FROM "+table+" WHERE time < $cut", sql.Named("cut", cut)); err != nil {
+		if _, err := h.db.ExecContext(ctx, "DELETE FROM "+table+" WHERE "+lastAt(table, "")+" < $cut", sql.Named("cut", cut)); err != nil {
 			return fmt.Errorf("hot tier: evicting: %w", err)
 		}
 	}

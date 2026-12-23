@@ -253,3 +253,55 @@ func TestSessionsReadPastAShortHotTier(t *testing.T) {
 		t.Fatalf("sessions = %v", rows(res))
 	}
 }
+
+// A session that ran for longer than the hot tier's window and ended inside the query's window is
+// answered from the hot tier as from the store, both as it is filled and after it has evicted: with
+// nothing else recorded, and with vendor telemetry in the window.
+func TestAHotTierHoldsASessionLongerThanItsWindow(t *testing.T) {
+	for name, vendor := range map[string]bool{"nothing else": false, "vendor telemetry": true} {
+		t.Run(name, func(t *testing.T) {
+			r := openStore(t)
+			const window = 7 * 24 * time.Hour
+			start, end := now.Add(-8*24*time.Hour), now.Add(-10*time.Minute)
+			ship(t, r, store.Logs, start, "local.a", started(t, deskID, "desk", start, nil))
+			lines := [][]byte{traceLine(t, span{trace: traceA, id: "b000000000000001", name: "ynh.session", start: start, dur: end.Sub(start), res: map[string]any{},
+				attrs: map[string]any{"ynh.session.id": deskID, "ynh.harness.name": "desk", "ynh.session.outcome": "completed"}})}
+			if vendor {
+				lines = append(lines, traceLine(t, span{trace: traceA, id: "a000000000000001", name: "claude_code.llm_request",
+					start: now.Add(-2 * time.Hour), dur: time.Second, res: map[string]any{"ynh.session.id": deskID}}))
+			}
+			ship(t, r, store.Traces, end, "local.a", lines...)
+			h, err := OpenHot(context.Background(), filepath.Join(t.TempDir(), "hot.duckdb"), r, window)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = h.Close() }()
+			h.now = func() time.Time { return now }
+			if err := h.Sync(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			q, _ := Lookup("sessions")
+			p := Params{Since: now.Add(-q.Since), Until: now}
+			direct := run(t, r, "sessions", p)
+			got := bySession(direct)[deskID]
+			if got["outcome"] != "completed" || got["seat"] != "desk" || got["started"] == nil || got["ended"] == nil {
+				t.Fatalf("direct = %v", rows(direct))
+			}
+			check := func() {
+				t.Helper()
+				res, err := h.Run(context.Background(), q, p)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if fmt.Sprint(rows(res)) != fmt.Sprint(rows(direct)) {
+					t.Fatalf("hot = %v, direct = %v", rows(res), rows(direct))
+				}
+			}
+			check()
+			if err := h.evict(context.Background(), now); err != nil {
+				t.Fatal(err)
+			}
+			check()
+		})
+	}
+}

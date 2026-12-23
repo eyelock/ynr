@@ -208,7 +208,8 @@ Ordered by cost, highest first.
 The `ynh run` sessions that ran in the window, one row for each launch, newest first. A session is in
 the window if it recorded anything there, so one that started earlier and is still recording is
 listed. Its start is looked for up to 6 days before the window (with the default window, a week
-back); a session that started before that has no `started`, and may have no `seat` or `labels`.
+back); a session still running that started before that has no `started`, and may have no `seat` or
+`labels`. One that has ended has them from the record of its end.
 The JSON's `since` and `until` say what window was read. The answer is never cut: there is no row
 limit.
 

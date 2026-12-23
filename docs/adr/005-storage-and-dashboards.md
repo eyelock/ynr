@@ -120,8 +120,10 @@ reaches it within the ship age (15 seconds by default).
 **Sessions are queries too** (2026-12-23, ynr #224). `sessions` is one row for each `ynh run`
 launch and `session <id>` is its timeline, both over records, with no row limit. A session that has
 not ended is called stale only when the vendor's telemetry was recording and went quiet; with none,
-silence says nothing about it. Both read back before their window for a session's start, so the hot
-tier answers only when it holds that too.
+silence says nothing about it. `sessions` reads back before its window for a session's start, so
+the hot tier answers it only when it holds that too, and the hot tier keeps a span until it *ended*
+before its window, so a session that ran longer than the window is still there. `session <id>` reads
+its own window only.
 
 **The JSON answer is a contract, with a version.** A column or field may be added without raising
 it; removing or renaming one raises it.
