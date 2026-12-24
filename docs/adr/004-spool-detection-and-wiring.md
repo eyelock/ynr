@@ -81,7 +81,9 @@ defaulting on a laptop to `local-<host>`), the job within its pool (`--collector
 `YNR_COLLECTOR_INSTANCE`) the object store it ships to (`--store`, `YNR_STORE`, defaulting on a
 laptop to the folder `$XDG_DATA_HOME/ynr/store`), and an optional OTLP endpoint it also forwards to
 (`--upstream`, `YNR_UPSTREAM`). With a store, the store is what commits the spool, and the upstream
-is a best-effort copy that never holds the spool back; without one, the upstream commits it.
+is a best-effort copy that never holds the spool back; without one, the upstream commits it. (`ynr
+serve --once` sends that copy line by line, so a slow upstream does slow its pass; it stops sending at
+the first line the upstream cannot take.)
 
 **Detection decides where to write; configuration decides what runs** (NFR-11). No tool starts
 `ynr` because it found it. On a laptop, the person runs `ynr serve`, which creates the spool on
@@ -89,7 +91,9 @@ first start.
 
 **`ynr` is a command, not a service.** Every role runs in the foreground: it logs to stderr, runs
 until it is stopped (Ctrl-C or `SIGTERM`, after a bounded flush), and exits. ynr never daemonises
-itself and ships no service installer. Keeping it running, under launchd, systemd, a container or
+itself and ships no service installer. (Amended 2026-12-24: `ynr serve --once` ships what the spool
+holds, applies the spool cap, passes over its store once and exits, for a machine that keeps no
+`ynr serve` running.) Keeping it running, under launchd, systemd, a container or
 a terminal, is the choice of whoever starts it. Elsewhere, configuration starts it:
 
 | What | Started when | Configured in |

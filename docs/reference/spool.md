@@ -96,6 +96,9 @@ and counted, and an exporter never returns one.
 
 A file the rules refuse is ignored and counted, never read, shipped or deleted.
 
+With no `ynr serve` running, [`ynr serve --once`](cli.md#ynr-serve---once) ships the spool, applies the
+cap and exits. Nothing runs it for you.
+
 ## Choosing where to write
 
 A tool picks once, at start, the first that applies ([ADR-004](../adr/004-spool-detection-and-wiring.md)):
