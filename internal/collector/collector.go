@@ -25,6 +25,7 @@ import (
 
 	"github.com/eyelock/ynr"
 	"github.com/eyelock/ynr/internal/collector/spoolreceiver"
+	"github.com/eyelock/ynr/internal/spool"
 	"github.com/eyelock/ynr/internal/stamp"
 )
 
@@ -59,8 +60,10 @@ type Settings struct {
 }
 
 // Factories are the components ynr's Collector carries.
-func Factories() (otelcol.Factories, error) {
-	receivers, err := otelcol.MakeFactoryMap[receiver.Factory](spoolreceiver.NewFactory())
+func Factories() (otelcol.Factories, error) { return factories() }
+
+func factories(opts ...spoolreceiver.Option) (otelcol.Factories, error) {
+	receivers, err := otelcol.MakeFactoryMap[receiver.Factory](spoolreceiver.NewFactory(opts...))
 	if err != nil {
 		return otelcol.Factories{}, err
 	}
@@ -170,12 +173,41 @@ func Config(s Settings) (string, error) {
 
 // Run runs the Collector until ctx is done.
 func Run(ctx context.Context, s Settings) error {
+	return run(ctx, ctx, s, Factories, nil)
+}
+
+// RunOnce ships everything the spool holds, applies the spool cap and returns, with the reader's
+// counts. An error means lines were left unshipped; the cap is applied either way.
+func RunOnce(ctx context.Context, s Settings) (spool.Snapshot, error) {
+	stop, cancel := context.WithCancel(ctx)
+	defer cancel()
+	ready := make(chan struct{})
+	var counts spool.Snapshot
+	shipped := errors.New("stopped before the spool was read")
+	done := func(c spool.Snapshot, err error) {
+		counts, shipped = c, err
+		// Stopping is left to another goroutine: Shutdown waits for the receiver, which is
+		// waiting for this call to return.
+		cancel()
+	}
+	once := func() (otelcol.Factories, error) { return factories(spoolreceiver.Once(ready, done)) }
+	// The Collector's context is never cancelled: cancelling it fails the logger's shutdown, which
+	// would read as a failed shipment. It is stopped by Shutdown.
+	err := run(context.WithoutCancel(ctx), stop, s, once, ready)
+	if err != nil {
+		return counts, err
+	}
+	return counts, shipped
+}
+
+// run runs the Collector until stop is done, and closes ready, if given, once it has started.
+func run(ctx, stop context.Context, s Settings, build func() (otelcol.Factories, error), ready chan<- struct{}) error {
 	cfg, err := Config(s)
 	if err != nil {
 		return err
 	}
 	col, err := otelcol.NewCollector(otelcol.CollectorSettings{
-		Factories: Factories,
+		Factories: build,
 		BuildInfo: component.BuildInfo{Command: "ynr", Description: "ynr serve", Version: ynr.Version},
 		// ynr handles signals itself, through ctx.
 		DisableGracefulShutdown: true,
@@ -190,8 +222,24 @@ func Run(ctx context.Context, s Settings) error {
 	if err != nil {
 		return fmt.Errorf("collector: %w", err)
 	}
-	stop := context.AfterFunc(ctx, col.Shutdown)
-	defer stop()
+	unwatch := context.AfterFunc(stop, col.Shutdown)
+	defer unwatch()
+	if ready != nil {
+		returned := make(chan struct{})
+		defer close(returned)
+		go func() {
+			tick := time.NewTicker(5 * time.Millisecond)
+			defer tick.Stop()
+			for col.GetState() != otelcol.StateRunning {
+				select {
+				case <-returned:
+					return
+				case <-tick.C:
+				}
+			}
+			close(ready)
+		}()
+	}
 	return col.Run(ctx)
 }
 

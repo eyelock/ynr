@@ -89,7 +89,9 @@ first start.
 
 **`ynr` is a command, not a service.** Every role runs in the foreground: it logs to stderr, runs
 until it is stopped (Ctrl-C or `SIGTERM`, after a bounded flush), and exits. ynr never daemonises
-itself and ships no service installer. Keeping it running, under launchd, systemd, a container or
+itself and ships no service installer. (Amended 2026-12-24: `ynr serve --once` ships what the spool
+holds, applies the spool cap, passes over its store once and exits, for a machine that keeps no
+`ynr serve` running.) Keeping it running, under launchd, systemd, a container or
 a terminal, is the choice of whoever starts it. Elsewhere, configuration starts it:
 
 | What | Started when | Configured in |

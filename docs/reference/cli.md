@@ -78,9 +78,10 @@ ynr serve [--spool <root>] [--store <url>] [--upstream <otlp-http-endpoint>] [--
           [--max-line <bytes>] [--spool-cap <bytes>] [--hot-window 168h] [--retain 168h]
           [--retain-bytes <bytes>] [--erase <file>] [--ui 127.0.0.1:4319]
           [--registry-tools ynh,ynf,ynm] [--debug]
+ynr serve --once [the flags above, but not --ui]
 ```
 
-Runs in the foreground until Ctrl-C or `SIGTERM`.
+Runs in the foreground until Ctrl-C or `SIGTERM`. With [`--once`](#ynr-serve---once) it exits on its own.
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -100,6 +101,7 @@ Runs in the foreground until Ctrl-C or `SIGTERM`.
 | `--ui` | off | **full.** Serves the local dashboard on this address, which must be loopback (`127.0.0.1`, `::1` or `localhost`). `YNR_UI`. |
 | `--registry-tools` | none | Tools whose telemetry registries to learn at startup, comma separated, each run by bare name on `PATH` as `<tool> telemetry registry --format json`. A tool that is missing or fails is logged and skipped. `YNR_REGISTRY_TOOLS`. |
 | `--debug` | off | Also prints a summary of what is shipped, and the embedded Collector's info-level log lines (`ynr: collector info: ...`), which are otherwise left out: only its warnings and errors show. |
+| `--once` | off | Does one pass and exits: see [`ynr serve --once`](#ynr-serve---once). |
 
 With `--upstream`, serve also reads these standard variables for the upstream exporter: `OTEL_EXPORTER_OTLP_HEADERS`
 (comma-separated `name=value`, values percent-encoded), `OTEL_EXPORTER_OTLP_COMPRESSION` (`gzip`, the default, or `none`),
@@ -111,6 +113,28 @@ At least one of `--store` and `--upstream` is needed. In the full build `ynr ser
 hot tier, compacts, and answers `ynr query` on a
 Unix socket: `serve.sock` in the spool's `.ynr` folder, or under the temporary directory when that
 path is too long for a socket. `ynr query` and `ynr doctor` derive the same path from the spool root.
+
+#### ynr serve --once
+
+For a machine that runs no `ynr serve`. It takes the spool's lock, so it is refused while a `ynr serve`
+holds the spool, and then:
+
+1. Ships every complete line in the spool, whatever its age, and deletes the closed and [abandoned](spool.md#what-ynr-serve-does-to-it)
+   files it shipped.
+2. Applies `--spool-cap`, even when shipping failed.
+3. With a store: compacts it once (**full**), back to its oldest batch, then applies `--retain` and
+   `--retain-bytes` once. If compaction fails, nothing is deleted from the store.
+
+It runs no hot tier, dashboard or Unix socket, and `--ui` is refused. It prints one line on stderr:
+
+```
+ynr: once: read 12 lines, deleted 3 shipped files, evicted 0 unshipped files (0 bytes)
+```
+
+It exits 0 when everything was shipped, and 20 when something was not (the spool keeps it, up to the cap), when
+it was interrupted, when another `ynr serve` holds the spool, or when compaction or retention failed.
+An hour is compacted only once it has been closed for 10 minutes, so what one run ships is compacted by a
+later one. A run can take minutes when there is a large backlog.
 
 ### ynr central
 

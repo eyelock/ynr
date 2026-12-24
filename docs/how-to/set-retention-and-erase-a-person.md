@@ -14,7 +14,8 @@ the same on both.
 ## Set retention on a folder store
 
 A folder store keeps records for 7 days, at most 1 GiB, and rollups for 13 months. ynr applies this
-when `ynr serve` or `ynr central` starts and every ten minutes after. Change the first two with
+when `ynr serve` or `ynr central` starts and every ten minutes after, and once on each
+[`ynr serve --once`](../reference/cli.md#ynr-serve---once). Change the first two with
 flags:
 
 ```bash

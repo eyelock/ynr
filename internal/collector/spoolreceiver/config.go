@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"go.opentelemetry.io/collector/component"
+
+	"github.com/eyelock/ynr/internal/spool"
 )
 
 // DefaultSpoolCap is a laptop spool's cap, 1 GiB (ADR-004).
@@ -42,6 +44,11 @@ type Config struct {
 	// RegistryTools are the tools to ask for their telemetry registries at startup, each by bare
 	// name on the PATH (ADR-007). Empty learns nothing, and then no record is checked or marked.
 	RegistryTools []string `mapstructure:"registry_tools"`
+	// Once, set by the Once option, makes the receiver read the spool once, apply the cap and
+	// stop: it is told the counts, and why anything was left unshipped.
+	Once func(spool.Snapshot, error) `mapstructure:"-"`
+	// Ready, set with Once, is closed when the whole Collector has started.
+	Ready <-chan struct{} `mapstructure:"-"`
 }
 
 func createDefaultConfig() component.Config {

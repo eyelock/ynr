@@ -1,5 +1,6 @@
 // Package cli is the ynr command line (ADR-001). Every role runs in the foreground until it is
-// stopped (ADR-004); every command that reports takes --format json.
+// stopped, and ynr serve --once until its one pass is done (ADR-004); every command that reports
+// takes --format json.
 package cli
 
 import (
@@ -47,6 +48,7 @@ Usage:
             [--collector-id <id>] [--collector-instance <id>] [--poll 1s]
             [--max-line <bytes>] [--spool-cap <bytes>] [--hot-window 168h] [--retain 168h] [--retain-bytes <bytes>]
             [--erase <file>] [--ui 127.0.0.1:4319] [--registry-tools ynh,ynf,ynm] [--debug]
+  ynr serve --once [ynr serve's flags, but not --ui]
   ynr central --store <url> [--hot-window 6h] [--socket <path>] [--state <folder>] [--poll 5s]
             [--compact-lookback 24h] [--compact-every 5m] [--erase <file>] [--erase-reach 720h]
             [--retain 168h] [--retain-bytes <bytes>]
@@ -328,11 +330,16 @@ func serve(ctx context.Context, args []string, stderr io.Writer) int {
 	erase := fs.String("erase", env("YNR_ERASE", ""), "a file of handles to erase, one per line (YNR_ERASE)")
 	ui := fs.String("ui", env("YNR_UI", ""), "serve the local dashboard on this loopback address, such as 127.0.0.1:4319 (full build only) (YNR_UI)")
 	registryTools := fs.String("registry-tools", env("YNR_REGISTRY_TOOLS", ""), "tools whose telemetry registries to learn at startup, by bare name on the PATH, comma separated, such as ynh,ynf,ynm (YNR_REGISTRY_TOOLS)")
+	once := fs.Bool("once", false, "ship everything in the spool, apply the spool cap and the store's compaction and retention once, then exit")
 	if err := fs.Parse(args); err != nil {
 		return ExitUsage
 	}
 	if !noArgs(fs, stderr) {
 		return ExitUsage
+	}
+	if *once && *ui != "" {
+		_, _ = fmt.Fprintln(stderr, "ynr: --once exits, so it serves no dashboard: leave out --ui and YNR_UI")
+		return ExitConfig
 	}
 	if *ui != "" && ynr.Build != "full" {
 		_, _ = fmt.Fprintf(stderr, "ynr: this %s build has no dashboard; --ui needs the full build\n", ynr.Build)
@@ -402,10 +409,13 @@ func serve(ctx context.Context, args []string, stderr io.Writer) int {
 		}
 		_, _ = fmt.Fprintf(stderr, "ynr: dashboard at http://%s/\n", uiLn.Addr())
 	}
-	stopHot := startHot(ctx, *root, *storeURL, *hotWindow, *retain, *poll, uiLn, stderr)
-	defer stopHot()
-	stopRetain := startRetention(ctx, *storeURL, store.Retention{Records: *retain, Rollups: store.LaptopRetention.Rollups, MaxBytes: *retainBytes}, stderr)
-	defer stopRetain()
+	retention := store.Retention{Records: *retain, Rollups: store.LaptopRetention.Rollups, MaxBytes: *retainBytes}
+	if !*once {
+		stopHot := startHot(ctx, *root, *storeURL, *hotWindow, *retain, *poll, uiLn, stderr)
+		defer stopHot()
+		stopRetain := startRetention(ctx, *storeURL, retention, stderr)
+		defer stopRetain()
+	}
 	settings := collector.Settings{
 		SpoolRoot:     *root,
 		PollInterval:  *poll,
@@ -423,6 +433,9 @@ func serve(ctx context.Context, args []string, stderr io.Writer) int {
 			_, _ = fmt.Fprintf(stderr, "ynr: %v\n", err)
 			return ExitConfig
 		}
+	}
+	if *once {
+		return serveOnce(ctx, settings, serveCompaction(*hotWindow, *retain), retention, stderr)
 	}
 	err = collector.Run(ctx, settings)
 	if err != nil && ctx.Err() == nil {

@@ -27,12 +27,28 @@ import (
 
 // NewFactory returns the receiver's factory. One spool feeds all three signals, so the three
 // pipelines share one receiver per configuration.
-func NewFactory() receiver.Factory {
-	return receiver.NewFactory(Type, createDefaultConfig,
+func NewFactory(opts ...Option) receiver.Factory {
+	return receiver.NewFactory(Type, func() component.Config {
+		c := createDefaultConfig().(*Config)
+		for _, o := range opts {
+			o(c)
+		}
+		return c
+	},
 		receiver.WithTraces(createTraces, component.StabilityLevelDevelopment),
 		receiver.WithLogs(createLogs, component.StabilityLevelDevelopment),
 		receiver.WithMetrics(createMetrics, component.StabilityLevelDevelopment),
 	)
+}
+
+// Option changes what the configuration cannot say.
+type Option func(*Config)
+
+// Once makes the receiver ship everything, apply the spool cap and call done, instead of polling
+// until it is shut down. It waits for ready: a receiver starts before the other signals'
+// exporters need have, and a single pass has no second try.
+func Once(ready <-chan struct{}, done func(spool.Snapshot, error)) Option {
+	return func(c *Config) { c.Ready, c.Once = ready, done }
 }
 
 var (
@@ -120,6 +136,7 @@ func (r *spoolReceiver) Start(_ context.Context, _ component.Host) error {
 		}
 		r.learnRegistries()
 		r.reader = reader
+		reader.Force = r.cfg.Once != nil
 		ctx, cancel := context.WithCancel(context.Background())
 		r.cancel, r.done = cancel, make(chan struct{})
 		go r.run(ctx)
@@ -135,12 +152,15 @@ func (r *spoolReceiver) Shutdown(context.Context) error {
 			<-r.done
 			// Ship whatever is waiting, however young, before stopping. Without a store Force has
 			// no effect, but the final poll still forwards lines written since the last one.
-			r.reader.Force = r.st != nil
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			if err := r.PollOnce(ctx); err != nil {
-				r.logger.Warn("final shipment incomplete; the spool keeps the rest", zap.Error(err))
+			// A receiver that reads once has already made its one shipment.
+			if r.cfg.Once == nil {
+				r.reader.Force = r.st != nil
+				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				if err := r.PollOnce(ctx); err != nil {
+					r.logger.Warn("final shipment incomplete; the spool keeps the rest", zap.Error(err))
+				}
+				cancel()
 			}
-			cancel()
 			r.logCounts("spool reader stopped")
 			r.logUnknown("names outside their registries, final")
 		}
@@ -194,8 +214,15 @@ func (r *spoolReceiver) run(ctx context.Context) {
 	last := spool.Snapshot{}
 	report := time.NewTicker(time.Minute)
 	defer report.Stop()
+	if r.cfg.Once != nil {
+		select {
+		case <-r.cfg.Ready:
+		case <-ctx.Done():
+		}
+	}
 	for {
-		if err := r.PollOnce(ctx); err != nil && ctx.Err() == nil {
+		polled := r.PollOnce(ctx)
+		if err := polled; err != nil && ctx.Err() == nil && r.cfg.Once == nil {
 			r.logger.Warn("spool poll stopped early; retrying", zap.Error(err), zap.Duration("in", wait))
 			wait = min(wait*2, 30*time.Second)
 		} else {
@@ -209,6 +236,10 @@ func (r *spoolReceiver) run(ctx context.Context) {
 			r.logger.Warn("ynr.spool.evicted: the spool reached its cap, so its oldest closed or abandoned files were deleted unshipped",
 				zap.Int64("files", n), zap.Int64("total_files", r.reader.Counters.Evicted.Load()),
 				zap.Int64("total_bytes", r.reader.Counters.EvictedBytes.Load()), zap.Int64("cap", r.cfg.SpoolCap))
+		}
+		if r.cfg.Once != nil {
+			r.cfg.Once(r.reader.Counters.Snapshot(), polled)
+			return
 		}
 		select {
 		case <-ctx.Done():
