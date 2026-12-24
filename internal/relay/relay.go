@@ -31,6 +31,8 @@ import (
 	"go.opentelemetry.io/collector/pdata/ptrace/ptraceotlp"
 	"golang.org/x/time/rate"
 
+	"github.com/eyelock/ynr"
+	"github.com/eyelock/ynr/internal/shellprog"
 	"github.com/eyelock/ynr/internal/spool"
 	"github.com/eyelock/ynr/spoolexporter"
 )
@@ -174,6 +176,9 @@ func New(cfg Config) (*Relay, error) {
 		if slices.Contains(Stripped, k) {
 			return nil, fmt.Errorf("relay: resource attribute %q is on the strip list (it names a person or the machine) and cannot be stamped", k)
 		}
+		if k == shellprog.Attribute {
+			return nil, fmt.Errorf("relay: resource attribute %q names the program of one shell call and cannot be stamped", k)
+		}
 		// The stamp is applied after the strip, so a value the strip rules would drop must not be
 		// stamped: an email address or a path under the home folder.
 		if valueCheck.underHome(v) || email.MatchString(v) {
@@ -213,6 +218,7 @@ func New(cfg Config) (*Relay, error) {
 	if Standing(cfg.Listen) {
 		lock, err = spool.AcquireRelay(cfg.Dir, spool.RelayInfo{
 			PID: os.Getpid(), Since: time.Now().UTC().Truncate(time.Second), Endpoint: "http://" + ln.Addr().String(),
+			Capabilities: ynr.Capabilities,
 		})
 		if err != nil {
 			_ = ln.Close()

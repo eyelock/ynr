@@ -5,6 +5,7 @@ package query
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -96,7 +97,7 @@ func TestAYearOfCostReadsOnlyTheRollups(t *testing.T) {
 		}
 	}
 	res := run(t, r, "cost", Params{Since: now.Add(-365 * 24 * time.Hour), Until: now})
-	if !res.FromRollups || res.Files != 6 { // August and September by month, October 1 by day, for each kind
+	if !res.FromRollups || res.Files != 3 { // the cost rollups: August and September by month, October 1 by day
 		t.Fatalf("from rollups %v, %d files", res.FromRollups, res.Files)
 	}
 	if got := rows(res); len(got) != 1 || got[0] != "(all seats) claude-opus-5-5 4 6 4000 800 <nil> <nil>" {
@@ -118,7 +119,7 @@ func TestAYearOfCostReadsOnlyTheRollups(t *testing.T) {
 func shipRun(t *testing.T, r store.Reader, id string, cost float64, at time.Time) {
 	t.Helper()
 	ship(t, r, store.Traces, at.Add(5*time.Minute), "local.a",
-		traceLine(t, runSpan(traceA, id, "github.com/eyelock/ynr#lint", "converged", "claude-opus-5-5", cost, at)))
+		traceLine(t, runSpan(id+id, id, "github.com/eyelock/ynr#lint", "converged", "claude-opus-5-5", cost, at)))
 }
 
 // TestLongWindowSeesTheOpenDay: rollups are written after a day closes, so a window longer than
@@ -150,7 +151,7 @@ func TestLongWindowSeesTheOpenDay(t *testing.T) {
 	}
 	shipRun(t, r, "4444444444444444", 8, time.Date(2026, 10, 2, 9, 0, 0, 0, time.UTC)) // after the compaction: no rollup for Oct 2 hours it holds
 	// Remove Oct 2's rollup if compaction made one, to stand for a day serve missed.
-	for _, kind := range []string{store.RollupRuns, store.RollupMetrics} {
+	for _, kind := range []string{store.RollupRuns, store.RollupMetrics, store.RollupCost} {
 		_ = r.Delete(context.Background(), store.RollupKey(kind, store.Daily, time.Date(2026, 10, 2, 0, 0, 0, 0, time.UTC)))
 	}
 	res = run(t, r, "cost", long)
@@ -247,5 +248,62 @@ func TestMonthlyCumulativeTotalSumsSessionsOnDifferentDays(t *testing.T) {
 	}
 	if total != 19 || keys != "gen_ai.response.model,model" {
 		t.Errorf("monthly total %v, keys %q: want 19 (9 + 3 + 7) and no ids", total, keys)
+	}
+}
+
+// TestCostBackfillNeverRewritesRollups: a day rolled up by an earlier ynr, with no cost rollup,
+// gets only that rollup, and only while all its records are there. A day that may have lost some
+// keeps its runs rollup, which long cost answers from, with a note.
+func TestCostBackfillNeverRewritesRollups(t *testing.T) {
+	ctx := context.Background()
+	day := now.Add(-6 * 24 * time.Hour).Truncate(24 * time.Hour)
+	c := Compaction{Grace: 10 * time.Minute, Keep: time.Hour, Lookback: 7 * 24 * time.Hour}
+	long := Params{Since: now.Add(-30 * 24 * time.Hour), Until: now}
+	for _, expired := range []bool{true, false} {
+		r := openStore(t)
+		if !expired { // something older is still there, so nothing of the day has been deleted
+			shipRun(t, r, "1111111111111111", 8, day.Add(-2*time.Hour))
+		}
+		shipRun(t, r, "2222222222222222", 1.5, day.Add(2*time.Hour))
+		shipRun(t, r, "3333333333333333", 2.5, day.Add(20*time.Hour))
+		if _, err := Compact(ctx, r, c, now); err != nil {
+			t.Fatal(err)
+		}
+		runs, cost := rows(run(t, r, "runs", long)), rows(run(t, r, "cost", long))
+		for _, k := range keys(t, r, "rollups/cost/") {
+			if err := r.Delete(ctx, k); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if expired {
+			for _, prefix := range []string{"compacted/", "traces/"} {
+				for _, k := range keys(t, r, prefix) {
+					if from, _, _, ok := store.Span(k); ok && from.Equal(day.Add(2*time.Hour)) {
+						if err := r.Delete(ctx, k); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+			}
+		}
+		check := func(when string) {
+			res := run(t, r, "cost", long)
+			if got := rows(res); !slices.Equal(got, cost) && !expired {
+				t.Errorf("%s: cost = %v, want %v", when, got, cost)
+			} else if expired && (res.Note == "" || len(got) != 1 || !strings.Contains(got[0], " 2 4 ")) {
+				t.Errorf("%s: partly expired cost = %v, note %q", when, got, res.Note)
+			}
+			if got := rows(run(t, r, "runs", long)); !slices.Equal(got, runs) {
+				t.Errorf("%s: runs = %v, want %v", when, got, runs)
+			}
+		}
+		check("before compaction")
+		if _, err := Compact(ctx, r, c, now); err != nil {
+			t.Fatal(err)
+		}
+		check("after compaction")
+		if ok, _ := exists(ctx, r, store.RollupKey(store.RollupCost, store.Daily, day)); ok == expired {
+			t.Errorf("expired %v: cost rollup written %v", expired, ok)
+		}
 	}
 }

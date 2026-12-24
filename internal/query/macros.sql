@@ -14,6 +14,11 @@ CREATE MACRO otel_attrs(l) AS
 -- One attribute's value, or NULL.
 CREATE MACRO attr(l, key) AS list_filter(l, lambda a: a.k = key)[1].v;
 
+-- Attributes as a JSON object. A key set twice keeps its first value, as attr reads it.
+CREATE MACRO attr_object(l) AS to_json(map_from_entries(list_filter(
+  list_filter(l, lambda a: a.k IS NOT NULL),
+  lambda a, i: i = list_position(list_transform(list_filter(l, lambda b: b.k IS NOT NULL), lambda b: b.k), a.k))));
+
 -- An attribute from the resource, where ynr stamps what a run's manifest says, else the record.
 CREATE MACRO pick(res, att, key) AS coalesce(attr(res, key), attr(att, key));
 
@@ -39,7 +44,7 @@ CREATE MACRO parent_session(res, att) AS
 
 -- True for a record the vendor's own telemetry wrote, not one of ynh's or a sibling tool's: by its
 -- service.name, or its name where a record carries no service.
-CREATE MACRO vendor_record(service, name) AS coalesce(service IN ('claude-code', 'github-copilot'), false)
+CREATE MACRO vendor_record(service, name) AS coalesce(service IN ('claude-code', 'github-copilot', 'opencode'), false)
   OR coalesce(starts_with(service, 'codex'), false)
   OR coalesce(starts_with(name, 'claude_code.'), false) OR coalesce(starts_with(name, 'codex.'), false);
 

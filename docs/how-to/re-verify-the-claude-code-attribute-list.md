@@ -1,9 +1,9 @@
 # Re-verify the Claude Code attribute list
 
 Check which attribute names a Claude Code version exports, and move the pinned version when you
-mean to. The relay's strip list fails open: a name it has never seen passes into the spool. So the
-repository pins a Claude Code version and the names verified on it, the relay counts any name
-outside that list, and [`ynr doctor`](diagnose-with-doctor.md) reports them.
+mean to. The repository pins a Claude Code version and the names verified on it. `ynr relay` keeps
+only those names on Claude Code's records, counts the ones it drops, and
+[`ynr doctor`](diagnose-with-doctor.md) reports them.
 
 Run this when `ynr doctor` shows a `vendor` warning, or before you move to a newer Claude Code.
 
@@ -40,7 +40,8 @@ For every name that is new, decide one of three things:
 - **It carries content or names the machine or a person** (a command line, a path, prompt or
   response text): add it to `Stripped` in `internal/relay/scrub.go`, with a test, and then to the
   list. Being on the list means the name has been seen and read, not that it is safe.
-- **You are not sure:** leave it off. `ynr doctor` keeps flagging it, which is the point.
+- **You are not sure:** leave it off. The relay keeps dropping it, and `ynr doctor` keeps flagging
+  it.
 
 ## Move the pin
 

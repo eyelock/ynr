@@ -33,8 +33,8 @@ Under the store's root (or prefix):
 compacted/<signal>/<yyyy>/<mm>/<dd>/<hh>/part-<n>.parquet                                   compacted parts
 compacted/<signal>/<yyyy>/<mm>/<dd>/<hh>/_manifest-<n>.json                                 manifests
 index/items/<yyyy>/<mm>/<dd>.parquet                                                        item index, daily
-rollups/<runs|metrics>/daily/<yyyy>-<mm>-<dd>.parquet                                       rollups
-rollups/<runs|metrics>/monthly/<yyyy>-<mm>.parquet
+rollups/<runs|metrics|cost>/daily/<yyyy>-<mm>-<dd>.parquet                                  rollups
+rollups/<runs|metrics|cost>/monthly/<yyyy>-<mm>.parquet
 leases/compaction/<signal>/<yyyy>/<mm>/<dd>/<hh>.json                                       compaction leases
 registries/<collector id>/<tool>/<version>/<sha256>.json                                    learned registries
 ```

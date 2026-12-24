@@ -36,6 +36,7 @@ type Doc struct {
 	Until   time.Time        `json:"until"`
 	Columns []string         `json:"columns"`
 	Rows    []map[string]any `json:"rows"`
+	Note    string           `json:"note,omitempty"`
 }
 
 // Raw are a query's inputs as a person or a URL gives them.
@@ -94,7 +95,8 @@ func EncodeJSON(w io.Writer, q *Query, p Params, res *Result) error {
 		Since   time.Time `json:"since"`
 		Until   time.Time `json:"until"`
 		Columns []string  `json:"columns"`
-	}{DocVersion, q.Name, p.Arg, p.Lane, p.Labels, p.Since, p.Until, res.Columns})
+		Note    string    `json:"note,omitempty"`
+	}{DocVersion, q.Name, p.Arg, p.Lane, p.Labels, p.Since, p.Until, res.Columns, res.Note})
 	if err != nil {
 		return err
 	}
@@ -134,7 +136,7 @@ func DecodeJSON(r io.Reader) (*Doc, *Result, error) {
 	if err := dec.Decode(&doc); err != nil {
 		return nil, nil, err
 	}
-	res := &Result{Columns: doc.Columns}
+	res := &Result{Columns: doc.Columns, Note: doc.Note}
 	for _, row := range doc.Rows {
 		vals := make([]any, len(doc.Columns))
 		for i, c := range doc.Columns {

@@ -196,6 +196,9 @@ func write(stdout, stderr io.Writer, format string, q *query.Query, p query.Para
 		return ExitOK
 	}
 	writeTable(stdout, res)
+	if res.Note != "" {
+		_, _ = fmt.Fprintf(stderr, "ynr: note: %s\n", res.Note)
+	}
 	return ExitOK
 }
 
@@ -283,6 +286,10 @@ func text(v any) string {
 		return strconv.FormatFloat(x, 'f', -1, 64)
 	case float32:
 		return strconv.FormatFloat(float64(x), 'f', -1, 32)
+	case map[string]any:
+		if b, err := json.Marshal(x); err == nil {
+			return string(b)
+		}
 	case string:
 		// Times come back from ynr serve as RFC 3339 text.
 		if t, err := time.Parse(time.RFC3339Nano, x); err == nil && strings.Contains(x, "T") {

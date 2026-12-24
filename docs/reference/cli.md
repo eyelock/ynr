@@ -46,7 +46,14 @@ ynr info [--spool <root>] [--format text|json]
 
 With `--format json` the output has `version`, `build`, `capabilities`, `spool`, `serving`, which
 is `null` or an object with `pid` and `since`, and `relay`, the standing relay writing into the
-spool's `local/` folder: `null` or an object with `pid`, `since` and `endpoint`.
+spool's `local/` folder: `null` or an object with `pid`, `since`, `endpoint` and `capabilities`, the
+running relay's own.
+
+`capabilities` `0.2.0` or later means `ynr relay` holds Claude Code's records to the verified
+attribute names and drops their raw error strings ([ynr relay](#ynr-relay)), so Claude Code's tool
+details may be on behind it. A relay ynr starts for a run or a launch has the top-level
+`capabilities`. A standing relay may have been started by an older ynr, so read `relay.capabilities`
+for one: a relay older than 0.2.0 reports none.
 
 ### ynr doctor
 
@@ -194,14 +201,21 @@ are answered `200` and dropped. The relay counts what it kept out and prints the
 Verified on OpenCode 2.5.1.
 
 With a fixed `--listen` port it is a standing relay, such as a Wheelhouse's (ADR-004): it records
-its pid, start time and endpoint in `.ynr-relay.lock` in its folder, which `ynr info` and `ynr
-doctor` read for the spool's `local/` folder, and it refuses to start while another standing relay
+its pid, start time, endpoint and capabilities in `.ynr-relay.lock` in its folder, which `ynr info`
+and `ynr doctor` read for the spool's `local/` folder, and it refuses to start while another standing relay
 holds that folder. When the port is taken it says so, naming the relay that holds it if that relay
 writes into the same folder. A relay on port `0`, such as a run's, records nothing.
 
-A relay also counts the attribute names on Claude Code's records (instrumentation scope
-`com.anthropic.claude_code`) that are not on the list verified for the pinned Claude Code version
-(`internal/relay/claude-code-attributes.txt`, version in `internal/relay/vendor.go`). A standing
+Claude Code's records (instrumentation scope `com.anthropic.claude_code`) are also held to an
+allow-list, since `OTEL_LOG_TOOL_DETAILS=1` may be on: on a span, a span event or link, a data
+point, an exemplar or a log record, an attribute is kept only when its name is on the list verified
+for the pinned Claude Code version (`internal/relay/claude-code-attributes.txt`, version in
+`internal/relay/vendor.go`) and its value is a scalar or a list of scalars. `error`, which holds raw
+error strings, is dropped although it is on the list, and so is a span's status message;
+`error_type`, `error_class` and `error_code` are kept. Resource and scope attributes are not held to
+the list, and the strip rules below apply to them as to any vendor's.
+
+The relay counts the names it dropped for not being on that list. A standing
 relay writes the names and counts, never values, to `.ynr-relay-attrs.json` in its folder, which
 `ynr doctor` shows as the `vendor` check, and every relay prints them when it stops. See
 [Re-verify the Claude Code attribute list](../how-to/re-verify-the-claude-code-attribute-list.md).
@@ -223,8 +237,21 @@ the scope, a span, a span event or link, a data point or exemplar, or a log reco
   `process.command_line`, `process.command_args`, `process.executable.path`, and the tool details Claude Code adds under
   `OTEL_LOG_TOOL_DETAILS=1`, `tool_input` and `tool_parameters`, dropped whole whatever their value (the seat name of a desk
   subagent survives on `agent.name`, `agent_type` and `subagent_type`);
+- prompts and task text: `user_prompt`, `prompt_text`, `prompt`, `response`, `llm_request.context`, `gen_ai.prompt`,
+  `gen_ai.completion`, `gen_ai.input.messages`, `gen_ai.output.messages`, `gen_ai.system_instructions`, `request_text`,
+  `response_text`, `task`, `task_text`, `task_description`, `task.description`;
+- tool inputs and outputs: `arguments`, `output`, `input`, `function_args`, `full_command`,
+  `gen_ai.tool.definitions`, `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result`;
+- error message text: `error`, `error.message`, `error_message`, `exception.message`, `exception.stacktrace`
+  (`error.type`, `error_type`, `error_class` and `error_code` are kept);
+- file paths: `file_path`, `file.path`, `path`, `directory`, `code.filepath`, `code.file.path`,
+  `code.stacktrace`, `process.working_directory`;
 - any attribute whose whole value is an email address (a sentence or URL mentioning one is kept);
-- any attribute whose value is the user's home folder or an absolute path under it.
+- any attribute whose value is the user's home folder or an absolute path under it;
+- `bash_argv0`, the program a Claude Code shell call ran, unless its whole value is a word on the
+  list compiled into ynr
+  ([shellprog.go](../../internal/shellprog/shellprog.go)); `full_command` and the other content
+  attributes (`prompt`, `response` and the like) are dropped whole.
 
 A list holding such a value is dropped whole; inside a map value, just the offending keys go.
 `user.name`, which ADR-002 uses for a person's host-qualified handle, is kept until ADR-006
@@ -240,8 +267,11 @@ no key, as in a per-run relay, the relay drops the four attributes and counts th
 Losing or changing the key breaks the grouping across the change: an account before and after
 counts as two, nothing older is exposed, and two Wheelhouses with different keys cannot be linked.
 
-The other attributes are dropped, not hashed. The count is the `attributes stripped` figure in the exit line. Only
-attributes are scrubbed, not a log record's body or a span's name.
+The other attributes are dropped, not hashed. The count is the `attributes stripped` figure in the exit line.
+
+The relay also empties every span status message, and every log record body that is not the record's event name
+(the event name, the `event.name` attribute, or `claude_code.` before that attribute). Neither is counted as
+stripped. Span names are not scrubbed.
 
 `--resource-attr` runs after that, so it has the last word on its keys. A relay belongs to one
 launch, so stamping the launch's `ynh.session.id` joins a vendor's records to that launch even when
@@ -281,7 +311,8 @@ are found by bare name on `PATH`, and so is `ynm`, for rule 13: with it present,
 scratch `YNM_HOME` (other `YNM_*` variables are dropped), and the check fails if `ynm export` shows a record
 added, changed or removed, or a canary in one. Without `ynm` that rule is skipped. Every run also starts an
 in-process relay and sends the scrub fixture through it, and fails (exit 1), independent of the scenarios, if a
-scrubbed key or account id reaches the relay's spool: see
+scrubbed key, account id, unverified Claude Code attribute or raw Claude Code error string reaches the relay's
+spool: see
 [What the scrub check does](../how-to/add-conformance-to-ci.md#what-the-scrub-check-does). The file's format is in
 [Add ynr conformance to a tool's CI](../how-to/add-conformance-to-ci.md).
 
@@ -317,7 +348,7 @@ before or after the flags.
 | `--since` | the query's own window | The start of the window: a duration back from now (`24h`, `7d`) or an RFC 3339 time. |
 | `--until` | now | The end of the window, the same way. |
 | `--lane` | all | Only this lane's records, where the query takes one. |
-| `--label` | none | Only runs carrying this [run label](../adr/006-sibling-instrumentation-contract.md), written `key:value` (`wheelhouse:ynw`). Repeat it to require several: every one must match. A label that breaks rule 10's grammar is refused (exit 2). Refused too for `runs` and `cost` over a window longer than 7 days, which read rollups that keep no labels. Applies to `runs`, `recent`, `items`, `item`, `cost`, `sessions`, `session`, `seats`, `subagents` and `accounts`; `trace` ignores it. |
+| `--label` | none | Only runs carrying this [run label](../adr/006-sibling-instrumentation-contract.md), written `key:value` (`wheelhouse:ynw`). Repeat it to require several: every one must match. A label that breaks rule 10's grammar is refused (exit 2). Refused too for `runs` and `cost` over a window longer than 7 days, which read rollups that keep no labels. Applies to `runs`, `recent`, `items`, `item`, `cost`, `sessions`, `session`, `session-attributes`, `span-attributes`, `seats`, `subagents` and `accounts`; `trace` ignores it. |
 | `--format` | `text` | `text` or `json`, a [versioned contract](named-queries.md#json-answers). |
 | `--spool` | the spool root | The spool root of the `ynr serve` to ask, and to [read when no server answers](named-queries.md#what-is-read). `YNR_SPOOL_ROOT`. |
 | `--socket` | none | The Unix socket of the `ynr central` to ask. Without it, `ynr query` asks the `ynr central` whose state folder is `YNR_CENTRAL_STATE` (default `$XDG_STATE_HOME/ynr/central`), at the same default socket central derives, however long that folder's path. `YNR_CENTRAL_SOCKET`. |

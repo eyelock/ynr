@@ -437,7 +437,7 @@ func TestScrubber_NoHome(t *testing.T) {
 		s := newScrubber(home)
 		m := pcommon.NewMap()
 		m.PutStr("cwd", "/x")
-		m.PutStr("path", "/Users/a")
+		m.PutStr("where", "/Users/a")
 		if n := s.attrs(m); n != 1 || m.Len() != 1 {
 			t.Errorf("home %q: dropped %d, left %d", home, n, m.Len())
 		}
@@ -934,6 +934,47 @@ func TestRelay_CountsUnknownClaudeCodeNames(t *testing.T) {
 	}
 }
 
+// TestRelay_HoldsClaudeCodeToTheVerifiedNames: on a Claude Code record, a name that is not
+// verified, a raw error string and a structured value are dropped, while a verified name and the
+// error's kind are kept; another vendor's records lose the error string too, and keep the rest.
+func TestRelay_HoldsClaudeCodeToTheVerifiedNames(t *testing.T) {
+	dir := t.TempDir()
+	r, stop := start(t, Config{Dir: dir})
+	attrs := func(tag string) map[string]string {
+		return map[string]string{
+			"tool_name":        "kept-name-" + tag,
+			"error_type":       "kept-kind-" + tag,
+			"error":            "raw-error-" + tag,
+			"new_vendor_field": "new-value-" + tag,
+		}
+	}
+	for scope, tag := range map[string]string{"com.anthropic.claude_code.events": "claude", "codex": "codex"} {
+		if resp := post(t, r.Endpoint()+"/v1/logs", "application/x-protobuf", claudeLogs(t, scope, attrs(tag)), false); resp.StatusCode != 200 {
+			t.Fatalf("logs: %d", resp.StatusCode)
+		}
+	}
+	stop()
+	got := strings.Join(spoolLines(t, dir), "\n")
+	for _, want := range []string{"kept-name-claude", "kept-kind-claude", "new-value-codex"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%s did not reach the spool", want)
+		}
+	}
+	for _, gone := range []string{"raw-error-claude", "raw-error-codex", "new-value-claude"} {
+		if strings.Contains(got, gone) {
+			t.Errorf("%s reached the spool", gone)
+		}
+	}
+
+	s := newScrubber("")
+	m := pcommon.NewMap()
+	m.PutStr("tool_name", "Bash")
+	m.PutEmptyMap("agent.name").PutStr("unread", "x")
+	if n := s.verified(m); n != 1 || m.Len() != 1 {
+		t.Errorf("a structured value: dropped %d, left %v", n, m.AsRaw())
+	}
+}
+
 // TestRelay_UnknownNamesAreBounded: a name that is not made of name characters, and any beyond the
 // limit, are counted under one placeholder instead of being kept.
 func TestRelay_UnknownNamesAreBounded(t *testing.T) {
@@ -980,16 +1021,16 @@ func TestClaudeCodeList(t *testing.T) {
 func TestScrubber_StripsContentNames(t *testing.T) {
 	s := newScrubber("")
 	m := pcommon.NewMap()
-	for _, k := range []string{"user_prompt", "prompt_text", "prompt", "response", "llm_request.context", "full_command", "bash_argv0", "gen_ai.tool.definitions"} {
+	for _, k := range []string{"user_prompt", "prompt_text", "prompt", "response", "llm_request.context", "full_command", "gen_ai.tool.definitions"} {
 		m.PutStr(k, "secret words")
 	}
 	m.PutInt("gen_ai.usage.input_tokens", 12)
 	m.PutStr("gen_ai.response.model", "claude-opus-5-5")
 	m.PutInt("user_prompt_length", 3)
-	if n := s.attrs(m); n != 8 {
-		t.Errorf("dropped %d, want 8", n)
+	if n := s.attrs(m); n != 7 {
+		t.Errorf("dropped %d, want 7", n)
 	}
-	for _, k := range []string{"user_prompt", "prompt_text", "prompt", "response", "llm_request.context", "full_command", "bash_argv0", "gen_ai.tool.definitions"} {
+	for _, k := range []string{"user_prompt", "prompt_text", "prompt", "response", "llm_request.context", "full_command", "gen_ai.tool.definitions"} {
 		if _, ok := m.Get(k); ok {
 			t.Errorf("%s kept", k)
 		}
@@ -998,5 +1039,84 @@ func TestScrubber_StripsContentNames(t *testing.T) {
 		if _, ok := m.Get(k); !ok {
 			t.Errorf("%s lost", k)
 		}
+	}
+}
+
+// TestScrubber_ShellProgramName: bash_argv0 is kept only as a whole string on ynr's list, on every
+// kind of record and resource.
+func TestScrubber_ShellProgramName(t *testing.T) {
+	values := []struct {
+		v    any
+		kept bool
+	}{
+		{"git", true}, {"perl", true},
+		{"other", false}, {"/usr/bin/git", false}, {"FOO=secret", false}, {"git status", false},
+		{" git", false}, {"GIT", false}, {"", false}, {int64(1), false}, {true, false},
+		{map[string]any{"git": "git"}, false}, {[]any{"git"}, false},
+	}
+	for _, c := range values {
+		put := func(m pcommon.Map) {
+			if err := m.PutEmpty("bash_argv0").FromRaw(c.v); err != nil {
+				t.Fatal(err)
+			}
+		}
+		td, ld, md := ptrace.NewTraces(), plog.NewLogs(), pmetric.NewMetrics()
+		rs := td.ResourceSpans().AppendEmpty()
+		sp := rs.ScopeSpans().AppendEmpty().Spans().AppendEmpty()
+		lr := ld.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords().AppendEmpty()
+		dp := md.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty().Metrics().AppendEmpty().SetEmptySum().DataPoints().AppendEmpty()
+		maps := []pcommon.Map{rs.Resource().Attributes(), sp.Attributes(), sp.Events().AppendEmpty().Attributes(), lr.Attributes(), dp.Attributes()}
+		for _, m := range maps {
+			put(m)
+		}
+		s := newScrubber("")
+		n := s.traces(td) + s.logs(ld) + s.metrics(md)
+		want := len(maps)
+		if c.kept {
+			want = 0
+		}
+		if n != want {
+			t.Errorf("%#v: dropped %d, want %d", c.v, n, want)
+		}
+		for i, m := range maps {
+			if _, ok := m.Get("bash_argv0"); ok != c.kept {
+				t.Errorf("%#v: map %d kept = %v, want %v", c.v, i, ok, c.kept)
+			}
+		}
+	}
+}
+
+func TestNew_RefusesShellProgramResourceAttr(t *testing.T) {
+	if _, err := New(Config{Dir: t.TempDir(), ResourceAttrs: map[string]string{"bash_argv0": "git"}}); err == nil {
+		t.Error("accepted bash_argv0 as a stamped resource attribute")
+	}
+}
+
+// TestScrubBody: a log body survives only when it repeats the record's event name.
+func TestScrubBody(t *testing.T) {
+	for _, tt := range []struct{ eventName, attr, body, want string }{
+		{"codex.tool_result", "", "codex.tool_result", "codex.tool_result"},
+		{"", "codex.user_prompt", "codex.user_prompt", "codex.user_prompt"},
+		{"", "tool_result", "claude_code.tool_result", "claude_code.tool_result"},
+		{"", "tool_result", "cat: no such file", ""},
+		{"codex.tool_result", "", "the prompt", ""},
+		{"", "", "the prompt", ""},
+	} {
+		lr := plog.NewLogRecord()
+		lr.SetEventName(tt.eventName)
+		if tt.attr != "" {
+			lr.Attributes().PutStr("event.name", tt.attr)
+		}
+		lr.Body().SetStr(tt.body)
+		scrubBody(lr)
+		if got := lr.Body().Str(); got != tt.want {
+			t.Errorf("%+v: body = %q", tt, got)
+		}
+	}
+	lr := plog.NewLogRecord()
+	lr.Body().SetEmptyMap().PutStr("text", "the prompt")
+	scrubBody(lr)
+	if got := lr.Body().AsString(); got != "" {
+		t.Errorf("a structured body = %q", got)
 	}
 }

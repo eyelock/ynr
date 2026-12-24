@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/eyelock/ynr/internal/shellprog"
 	"github.com/eyelock/ynr/internal/store"
 )
 
@@ -24,7 +25,8 @@ const sessionLookback = 6 * 24 * time.Hour
 
 // sessionsSQL joins what ynh says of a session (its start, its end) with what the vendor's records
 // say (its requests, tokens, cost and time). Each of requests, tokens and cost comes from one place,
-// so nothing is counted twice: the vendor's llm_request spans, else its api_request events (where
+// so nothing is counted twice: the vendor's model-call spans (Claude Code's
+// llm_request, OpenCode's SessionStep.attempt), else its api_request events (where
 // Claude Code puts its cost), else what a ynh.run span reported. Each table is read once, into sp
 // and lg: a view named twice is planned and read twice. A session that recorded something in the
 // window is listed even when its start was too long ago to have been read, with no start or seat.
@@ -75,6 +77,9 @@ WITH sp AS MATERIALIZED (
   FROM (SELECT DISTINCT session_id, time, attributes FROM lg WHERE event IN ('api_request', 'claude_code.api_request'))
   UNION ALL
   SELECT session_id, 3, cost_usd, attributes FROM sp WHERE name = 'ynh.run'
+  UNION ALL
+  SELECT session_id, 1, TRY_CAST(attr(attributes, 'opencode.usage.cost_usd') AS DOUBLE), attributes
+  FROM sp WHERE name = 'SessionStep.attempt' AND service = 'opencode'
 ), by_source AS (
   SELECT sid, source, count(*) AS requests,
          sum(TRY_CAST(coalesce(attr(attributes, 'gen_ai.usage.input_tokens'), attr(attributes, 'input_tokens')) AS BIGINT)) AS input_tokens,
@@ -140,21 +145,87 @@ var sessionQuery = Query{
 	Since:    7 * 24 * time.Hour,
 	Signals:  []string{store.Traces, store.Logs},
 	Mentions: sessionKey,
-	SQL: `
+	SQL:      sessionSQL,
+}
+
+// shellProgramsSQL is shellprog.Names as a list of SQL string literals.
+var shellProgramsSQL = "'" + strings.Join(shellprog.Names, "', '") + "'"
+
+// sessionSQL names the tool, skill and subagent of each record, and puts a request's tokens and cost
+// on one row of it. A Claude Code request is both an llm_request span and an api_request event, so,
+// as sessions does, each figure is taken from one source for the whole session (source below: spans,
+// else events, else ynh.run) and left empty on the others: the rows add up to the sessions total.
+// Only the event names the skill and subagent, so the span takes them from the event of its
+// request_id; a Skill call takes its skill from any record of its tool_use_id.
+var sessionSQL = `
 WITH want AS (SELECT replace(lower($arg), '-', '') AS sid), recs AS (
-  SELECT time, 'span' AS record, name, service, harness, outcome, status, duration_ms, item_key, model, session_id,
+  SELECT time, 'span' AS record, name, service, harness, outcome, status, duration_ms, item_key, model, cost_usd, session_id,
          parent_session(resource, attributes) AS parent, attributes, trace_id, span_id
   FROM spans WHERE time >= $since AND time < $until AND labels_match(labels, $labels)
   UNION ALL
-  SELECT time, 'event', event, service, harness, outcome, NULL, NULL, item_key, model, session_id,
+  SELECT time, 'event', event, service, harness, outcome, NULL, NULL, item_key, model, NULL, session_id,
          parent_session(resource, attributes), attributes, trace_id, span_id
   FROM logs WHERE event IS NOT NULL AND time >= $since AND time < $until AND labels_match(labels, $labels)
+), mine AS (
+  SELECT DISTINCT recs.*, want.sid AS wanted FROM recs, want
+  WHERE session_id = want.sid OR (parent = want.sid AND name = 'ynh.session.started')
+), named AS (
+  SELECT *,
+         CASE WHEN session_id <> wanted THEN NULL
+              WHEN record = 'span' AND name = 'claude_code.llm_request' THEN 1
+              WHEN record = 'event' AND name IN ('api_request', 'claude_code.api_request') THEN 2
+              WHEN record = 'span' AND name = 'ynh.run' THEN 3 END AS source,
+         attr(attributes, 'tool_name') AS claude_tool,
+         coalesce(attr(attributes, 'tool_name'), attr(attributes, 'gen_ai.tool.name')) AS tool_name,
+         coalesce(attr(attributes, 'skill.name'), attr(attributes, 'skill_name')) AS skill,
+         coalesce(attr(attributes, 'agent.name'), attr(attributes, 'agent_name'), attr(attributes, 'agent_type'),
+                  attr(attributes, 'subagent_type')) AS agent,
+         lower(attr(attributes, 'success')) AS success,
+         coalesce(attr(attributes, 'tool_use_id'), attr(attributes, 'call_id'), attr(attributes, 'gen_ai.tool.call.id')) AS tool_use_id,
+         attr(attributes, 'request_id') AS request_id,
+         -- Held to the list again here: stored records and older relays can hold other values.
+         CASE WHEN record = 'span' AND name = 'claude_code.tool' AND attr(attributes, 'bash_argv0') IN (` + shellProgramsSQL + `)
+              THEN attr(attributes, 'bash_argv0') END AS program
+  FROM mine
+), used AS (
+  SELECT *,
+         CASE WHEN source IS NOT NULL THEN TRY_CAST(coalesce(attr(attributes, 'gen_ai.usage.input_tokens'), attr(attributes, 'input_tokens')) AS BIGINT) END AS input_tokens,
+         CASE WHEN source IS NOT NULL THEN TRY_CAST(coalesce(attr(attributes, 'gen_ai.usage.output_tokens'), attr(attributes, 'output_tokens')) AS BIGINT) END AS output_tokens,
+         CASE WHEN source IS NOT NULL THEN TRY_CAST(coalesce(attr(attributes, 'gen_ai.usage.cache_read.input_tokens'), attr(attributes, 'cache_read_tokens')) AS BIGINT) END AS cache_read_tokens,
+         CASE WHEN source IS NOT NULL THEN TRY_CAST(coalesce(attr(attributes, 'gen_ai.usage.cache_write.input_tokens'), attr(attributes, 'gen_ai.usage.cache_creation.input_tokens'), attr(attributes, 'cache_creation_tokens')) AS BIGINT) END AS cache_creation_tokens,
+         CASE WHEN source IS NOT NULL THEN coalesce(cost_usd, TRY_CAST(attr(attributes, 'cost_usd') AS DOUBLE)) END AS cost
+  FROM named
+), chosen AS (
+  SELECT min(source) FILTER (WHERE input_tokens IS NOT NULL) AS input_source,
+         min(source) FILTER (WHERE output_tokens IS NOT NULL) AS output_source,
+         min(source) FILTER (WHERE cache_read_tokens IS NOT NULL) AS cache_read_source,
+         min(source) FILTER (WHERE cache_creation_tokens IS NOT NULL) AS cache_creation_source,
+         min(source) FILTER (WHERE cost IS NOT NULL) AS cost_source
+  FROM used
+), by_request AS (
+  SELECT request_id, max(skill) AS skill, max(agent) AS agent FROM used
+  WHERE source = 2 AND request_id IS NOT NULL GROUP BY request_id
+), by_call AS (
+  SELECT tool_use_id, max(skill) AS skill FROM used
+  WHERE claude_tool = 'Skill' AND tool_use_id IS NOT NULL GROUP BY tool_use_id
+), filled AS (
+  SELECT u.* REPLACE (
+           coalesce(u.skill, CASE WHEN u.source = 1 THEN r.skill END, CASE WHEN u.claude_tool = 'Skill' THEN c.skill END) AS skill,
+           coalesce(u.agent, CASE WHEN u.source = 1 THEN r.agent END) AS agent)
+  FROM used u
+  LEFT JOIN by_request r ON r.request_id = u.request_id
+  LEFT JOIN by_call c ON c.tool_use_id = u.tool_use_id
 )
 SELECT time, record, name, service, session_id AS session,
        coalesce(harness, max(harness) OVER (PARTITION BY session_id)) AS seat,
-       coalesce(attr(attributes, 'tool_name'), attr(attributes, 'skill.name'), model, attr(attributes, 'model')) AS detail,
-       outcome, status, round(duration_ms, 1) AS duration_ms, item_key AS item, trace_id, span_id
-FROM (SELECT DISTINCT recs.* FROM recs, want
-      WHERE session_id = want.sid OR (parent = want.sid AND name = 'ynh.session.started'))
-ORDER BY time, record DESC, name`,
-}
+       coalesce(CASE WHEN claude_tool = 'Skill' THEN skill END, claude_tool, attr(attributes, 'skill.name'), model, attr(attributes, 'model')) AS detail,
+       outcome, status, round(duration_ms, 1) AS duration_ms, item_key AS item, trace_id, span_id,
+       CASE WHEN source = input_source THEN input_tokens END AS input_tokens,
+       CASE WHEN source = output_source THEN output_tokens END AS output_tokens,
+       CASE WHEN source = cache_read_source THEN cache_read_tokens END AS cache_read_tokens,
+       CASE WHEN source = cache_creation_source THEN cache_creation_tokens END AS cache_creation_tokens,
+       CASE WHEN source = cost_source THEN cost END AS cost_usd,
+       coalesce(model, attr(attributes, 'model')) AS model,
+       tool_name, skill AS skill_name, agent AS agent_name, success, tool_use_id, request_id, program
+FROM filled, chosen
+ORDER BY time, record DESC, name`

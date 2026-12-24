@@ -21,7 +21,7 @@ Expected:
 
 ```text
 version       v0.2.0-14-g47b1a89 (full)
-capabilities  0.1.0
+capabilities  0.2.0
 spool         /Users/you/ynr-tutorial/state/ynr/spool
 serving       no
 relay         no

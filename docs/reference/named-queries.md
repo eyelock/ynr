@@ -21,6 +21,8 @@ A **step** is identified by `ynf.step.id`, an **item** by `ynf.item.key`, and a 
 | [`cost`](#cost) | none | 7 days | traces | none |
 | [`sessions`](#sessions) | none | 1 day | traces, logs, metrics | none |
 | [`session`](#session) | `<session id>` | 7 days | traces, logs | none |
+| [`session-attributes`](#session-attributes-and-span-attributes) | `<session id>` | 7 days | traces, logs, metrics | none |
+| [`span-attributes`](#session-attributes-and-span-attributes) | `<trace id>/<span id>` | 7 days | traces | none |
 | [`seats`](#seats) | none | 7 days | metrics, with logs and traces to name the seat | none |
 | [`subagents`](#subagents) | none | 7 days | logs, with traces to name the seat | none |
 | [`accounts`](#accounts) | none | 7 days | metrics, with logs and traces | none |
@@ -28,9 +30,9 @@ A **step** is identified by `ynf.step.id`, an **item** by `ynf.item.key`, and a 
 `--since` is a duration back from now (`24h`, `7d`) or an RFC 3339 time; `--until` is a time and
 defaults to now. `--since` must be before `--until`. A query that takes an argument needs it, and a
 query that does not take one refuses it. `--lane` narrows `runs`, `recent`, `items`, `cost`, `sessions`, `seats`, `subagents` and `accounts` to one
-lane id; `item`, `trace` and `session` ignore it. `--label key:value`, repeatable, keeps only runs whose
+lane id; `item`, `trace`, `session`, `session-attributes` and `span-attributes` ignore it. `--label key:value`, repeatable, keeps only runs whose
 [labels](#promoted-columns) include every one given (so two labels combine with AND): it narrows `runs`,
-`recent`, `items`, `item`, `cost`, `sessions`, `session`, `seats`, `subagents` and `accounts`, and `trace` ignores it. It travels to `ynr serve` and `ynr central`
+`recent`, `items`, `item`, `cost`, `sessions`, `session`, `session-attributes`, `span-attributes`, `seats`, `subagents` and `accounts`, and `trace` ignores it. It travels to `ynr serve` and `ynr central`
 like `--lane`. `runs` and `cost` over more than 7 days read rollups, which keep no labels, so a label
 with such a window is refused; narrow the window.
 
@@ -61,7 +63,7 @@ cache beside the spool would avoid.
 ## JSON answers
 
 `--format json`, and the server's endpoint, answer with `version`, `query`, `since`, `until`,
-`columns` and `rows` (and `arg`, `lane` and `labels` where given). This is a contract, and
+`columns` and `rows` (and `arg`, `lane`, `labels` and `note` where given). This is a contract, and
 `version` is 1. A new field or column does not change it. Removing or renaming a field or column
 raises it. Read rows by column name, not position.
 
@@ -184,7 +186,8 @@ One trace's spans as a tree. The argument is the trace id, in any case.
 What runs cost and the tokens they used, by seat and model, as the runners reported them: ynr never
 prices tokens.
 
-A run is one `ynh.session.id`, one launch. The vendor's own `claude_code.llm_request` spans carry
+A run is one `ynh.session.id`, one launch. The vendor's own model-call spans (Claude Code's
+`claude_code.llm_request`, OpenCode's `SessionStep.attempt` with `service.name` `opencode`) carry
 that id and are summed into their run by it (a span with no session id is joined by its trace id
 instead). A run with vendor spans counts what they report, and its `ynh.run` span is left out so the
 run is not counted twice; a run with no vendor span counts what its `ynh.run` span reported. A
@@ -195,13 +198,35 @@ run is not counted twice; a run with no vendor span counts what its `ynh.run` sp
 | `seat` | The seat the run's `ynh.session` record names, else `(unknown)`. A window long enough to read the rollups keeps no seat and shows `(all seats)`. |
 | `model` | `gen_ai.response.model`, else `model`, else the span's model, else `(unknown)`. |
 | `runs` | How many runs (distinct session ids). |
-| `cost_usd` | The summed `cost_usd` of the vendor spans, or of the `ynh.run` span for a run with none. |
+| `cost_usd` | The summed `cost_usd` (OpenCode's `opencode.usage.cost_usd`) of the vendor spans, or of the `ynh.run` span for a run with none. |
 | `input_tokens` | The summed `gen_ai.usage.input_tokens` (or `input_tokens`). |
 | `output_tokens` | The summed `gen_ai.usage.output_tokens` (or `output_tokens`). |
 | `cache_read_tokens` | The summed `gen_ai.usage.cache_read.input_tokens` (or `cache_read_tokens`). Empty on the rollups. |
-| `cache_creation_tokens` | The summed `gen_ai.usage.cache_write.input_tokens` (or `cache_creation_tokens`). Empty on the rollups. |
+| `cache_creation_tokens` | The summed `gen_ai.usage.cache_write.input_tokens` (or `gen_ai.usage.cache_creation.input_tokens`, or `cache_creation_tokens`). Empty on the rollups. |
 
 Ordered by cost, highest first.
+
+Over more than 7 days, `cost` reads the [rollups](#long-windows), in whole days by the day records
+were received, and counts vendor spans there too. A run received on more than one day is counted in
+`runs` once, on the first day, and its spend once: what the first day holds decides it. If that day
+has vendor spans, they count and the `ynh.run` span does not; if not, the `ynh.run` span counts and
+vendor spans received later do not. Each day looks back 7 days, so a run spread over more than that
+may be counted again. A window that starts after a run's first day counts its later spend but not the run.
+
+A day rolled up by an earlier ynr gets its missing cost rollup from its records only while they are
+all there, which ynr takes to be so while records received before that day are still in the store
+(retention deletes the oldest hours first). Its runs and metrics rollups are not rewritten for this.
+A day whose records are gone or partly gone, and likewise the oldest day in the store, has only what
+`ynh.run` spans reported. The answer then says so: a `note` on standard error with the text format,
+`note` in the JSON, and a line on the dashboard.
+
+A day added this way, or rolled up again, looks back only at the days before it whose records remain,
+so a run spread over an expired day may be counted again.
+
+OpenCode 2.5.1's session-title model call makes no `SessionStep.attempt` span, so its tokens and cost
+are missing. An attempt that failed has a span with no usage, which adds nothing.
+Its `input_tokens` include its cache reads and its cache writes, so for OpenCode both
+`cache_read_tokens` and `cache_creation_tokens` overlap `input_tokens`.
 
 ## sessions
 
@@ -224,7 +249,7 @@ limit.
 | `outcome` | For an ended session, its `ynh.session.outcome`. For one that has not ended, exactly one of the three texts below. |
 | `exit_code` | The tool's exit code, if it ended with one. |
 | `duration_s` | From start to end, in seconds. Empty until it ends. |
-| `requests` | Model requests Claude Code reported. |
+| `requests` | Model requests Claude Code or OpenCode reported. |
 | `input_tokens`, `output_tokens` | Tokens reported. |
 | `cost_usd` | The cost reported. Empty when none was recorded, and 0 only when 0 was reported. |
 | `model_s`, `tool_s`, `waiting_s` | Seconds in model requests, in tools and waiting for a person to allow a tool, summed over Claude Code's spans. They can overlap, so they can add up to more than the session. |
@@ -245,13 +270,15 @@ including metric points. A session with no telemetry is still listed only in a w
 of its records, such as its start: widen `--since` to see an old one. [runs](#runs) and
 [recent](#recent) show only `(open)` and `(stale)`, from the session's spans alone.
 
-A record is the vendor's when its `service.name` is `claude-code` or `github-copilot` or starts with
-`codex`, or its name starts with `claude_code.` or `codex.`. `requests`, `input_tokens`,
+A record is the vendor's when its `service.name` is `claude-code`, `github-copilot` or `opencode` or
+starts with `codex`, or its name starts with `claude_code.` or `codex.`. `requests`, `input_tokens`,
 `output_tokens` and `cost_usd` each come from one place, so nothing is counted twice: Claude Code's
-`llm_request` spans, else its `api_request` events (where it puts its cost), else, for the tokens and
-cost, the session's `ynh.run` span. So `cost_usd` can be filled here where [cost](#cost), which reads
-spans, has none. Other vendors' requests and tokens are not read yet, so those columns are empty for
-their sessions.
+`llm_request` spans and OpenCode's `SessionStep.attempt` spans, else Claude Code's `api_request` events
+(where it puts its cost), else, for the tokens and cost, the session's `ynh.run` span. So `cost_usd` can be filled here where [cost](#cost), which reads
+spans, has none. An OpenCode attempt that failed is counted in `requests` and adds no tokens or cost, and what
+[`cost`](#cost) says is not counted for OpenCode is missing here too. [`session`](#session) does not read OpenCode's tokens or cost yet, so for an OpenCode
+session its rows do not add up to these. Codex's and Copilot CLI's
+requests and tokens are not read yet, so those columns are empty for their sessions.
 
 ## session
 
@@ -265,13 +292,98 @@ its row in [`sessions`](#sessions). The answer is never cut.
 | `record` | `span` or `event`. |
 | `name`, `service` | What it is and what wrote it. |
 | `session`, `seat` | The session and seat it belongs to: another's for the start of a session this one launched. |
-| `detail` | The tool, skill or model it names, if any. |
+| `detail` | The tool or model it names, if any; for a Claude Code `Skill` call, the skill. |
 | `outcome`, `status`, `duration_ms` | How it went. |
 | `item` | The item it names, if any. |
 | `trace_id`, `span_id` | The ids. |
+| `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_creation_tokens`, `cost_usd` | What one request used and cost, on one row of each request: see [what a request cost](#what-a-request-cost). |
+| `model` | The model the record names. |
+| `tool_name` | The tool (`tool_name`, else `gen_ai.tool.name`). |
+| `skill_name` | The skill (`skill.name`, else `skill_name`). |
+| `agent_name` | The agent or subagent (`agent.name`, else `agent_name`, `agent_type` or `subagent_type`). On a Claude Code `Agent` call it is the subagent being started. |
+| `success` | `true` or `false`, where the record says. |
+| `tool_use_id` | The tool call (`tool_use_id`, else `call_id` or `gen_ai.tool.call.id`): the records of one call share it. |
+| `request_id` | The model request (`request_id`): a tool call's events carry the id of the request that asked for it. |
+| `program` | The first program of a shell call (`bash_argv0`), on the `claude_code.tool` span only: see [the program of a shell call](#the-program-of-a-shell-call). |
+
+A column is empty where the record does not carry it. A skill or subagent name is only as good as what
+the vendor records ([ynh #1375](https://github.com/eyelock/ynh/issues/1375)).
+
+### What a request cost
+
+A Claude Code request is recorded twice, as a `claude_code.llm_request` span and as an `api_request`
+event. As [`sessions`](#sessions) does, each of the five figures is taken from one place for the whole
+session (the spans, else the events, else the `ynh.run` span) and is empty on the other rows, so each
+column adds up to the session's total. `sessions` totals input and output tokens and cost; the cache
+columns follow the same rule. Claude Code names the skill and subagent of a request on the event
+only, so the span takes them from the event with its `request_id`. Claude Code can name a skill on
+every request after the one that used it.
+
+On a Claude Code span `input_tokens` includes the cache reads and cache writes
+(`gen_ai.usage.input_tokens`), so `cache_read_tokens` and `cache_creation_tokens` overlap it. Where
+the figures come from its `api_request` events, `input_tokens` does not include them.
+
+### The program of a shell call
+
+`program` is filled on a Claude Code `claude_code.tool` span, the one record that carries it, and
+empty on the call's other rows; join them by `tool_use_id`. It shows only a word on the list
+compiled into ynr
+([shellprog.go](../../internal/shellprog/shellprog.go)), whatever the stored record holds.
+
+- One name per call, the first program: `cd x && make` reads `cd`, and `sh -c` or `bash -c` read as
+  the shell.
+- A program outside the list is empty, the YN tools and termq among them, since Claude Code itself
+  sends `other` for them.
+- No subcommand: `git push` reads `git`.
+- Codex, Copilot CLI and OpenCode leave it empty.
+
+### What other vendors leave empty
+
+| Vendor | Filled | Empty |
+|---|---|---|
+| Codex | `model`, `tool_name`, `agent_name` (`/root` for its main agent), `success`, `tool_use_id` | the tokens and cost columns, `skill_name`, `request_id`, `program` |
+| Copilot CLI | `model`, `tool_name`, `tool_use_id` | the tokens and cost columns, `skill_name`, `agent_name`, `success`, `request_id`, `program` |
+| OpenCode | `model` | every other new column: the relay keeps its model calls only, and their tokens and cost are not read by this query |
+
+Seen with Codex 0.177.1 and Copilot CLI 1.0.129 running one shell command. Their tokens are not read
+by `sessions` either.
 
 Neither query shows a prompt, a response or a tool's input or output. Memory calls appear in a
 session only where ynm's records carry its `ynh.session.id`.
+
+## session-attributes and span-attributes
+
+Records whole: every attribute, of the resource and of the record, as stored. `session-attributes`
+takes a `ynh.session.id` and answers with that session's spans, log records and metric points,
+oldest first. `span-attributes` takes a trace id and a span id joined by `/` and answers with that
+span. Neither has a row limit. They are read from the spool and from the store alike.
+
+```
+ynr query session-attributes <session id> --format json
+ynr query span-attributes <trace id>/<span id> --format json
+```
+
+| Column | Meaning |
+|---|---|
+| `time` | When the record happened. A span's is its start. |
+| `record` | `span`, `log` or `metric`. |
+| `name`, `service` | The span's name, the log record's event name or the metric's name, and what wrote it. |
+| `session` | The record's `ynh.session.id`. |
+| `trace_id`, `span_id` | The ids, where the record has them. A metric point has none. |
+| `resource` | The resource's attributes, as a JSON object. |
+| `attributes` | The record's own attributes, as a JSON object. |
+
+Every attribute value is a string: a number or a boolean as written (`"12"`, `"true"`), an array or
+a map as JSON text. A key recorded twice keeps its first value. Attributes `ynr serve` stamps, such
+as `ynr.provenance`, are in `resource`.
+
+They return what is stored and no more. A vendor's record that came through
+[`ynr relay`](cli.md#ynr-relay) was scrubbed before it was written, so what the relay strips is not
+there; a record written to the spool by other means is returned as it was written. An erased handle
+in `user.name` reads as `(erased)`. Unlike the other queries, these can show what a person or a
+model wrote, where a record stores it in an attribute. A log record's body, and the attributes of a
+scope, a span event or a span link, are not returned. A session launched by this one has its own
+id: ask for it by that id.
 
 ## Claude Code's own records
 
@@ -337,7 +449,8 @@ with no key, such as a per-launch one, drops the id, so its records read `(none)
 
 `runs` and `cost` answer a window longer than 7 days from the daily and monthly rollups instead of
 from records, in whole days. The `median_s` column is then empty, because a median cannot be rolled
-up. The other queries always read records, `seats`, `subagents` and `accounts` among them.
+up. `cost` counts vendor model-call spans there too ([cost](#cost)). The other
+queries always read records, `seats`, `subagents` and `accounts` among them.
 
 Records still in the spool, when no server answers, are added to today's.
 

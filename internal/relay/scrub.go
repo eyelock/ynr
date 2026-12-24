@@ -9,6 +9,8 @@ import (
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/ptrace"
+
+	"github.com/eyelock/ynr/internal/shellprog"
 )
 
 // Stripped names the attributes the relay always drops, wherever they appear: a person's email
@@ -18,6 +20,9 @@ import (
 // the spool (ADR-006 rule 10). A vendor
 // CLI sends them and not every vendor can be told not to (Codex sends cwd and host.name), so the
 // relay enforces ADR-006's "no content" rule for them at one point, for every vendor.
+//
+// A shell call's program name (shellprog.Attribute) is not on this list: it has a value rule
+// instead, in attrs.
 var Stripped = []string{
 	"user.email",
 	"user.full_name",
@@ -41,8 +46,43 @@ var Stripped = []string{
 	"response",
 	"llm_request.context",
 	"full_command",
-	"bash_argv0",
 	"gen_ai.tool.definitions",
+	// Prompts and task text under other names.
+	"gen_ai.prompt",
+	"gen_ai.completion",
+	"gen_ai.input.messages",
+	"gen_ai.output.messages",
+	"gen_ai.system_instructions",
+	"request_text",
+	"response_text",
+	"task",
+	"task_text",
+	"task_description",
+	"task.description",
+	// Tool inputs and outputs: Codex sends arguments and output on its tool results.
+	"arguments",
+	"output",
+	"input",
+	"function_args",
+	"gen_ai.tool.call.arguments",
+	"gen_ai.tool.call.result",
+	// Error message text. error.type, error_type, error_class and error_code say what kind of
+	// failure it was, and are kept.
+	"error",
+	"error.message",
+	"error_message",
+	"exception.message",
+	"exception.stacktrace",
+	// File paths, under the home folder or not.
+	"file_path",
+	"file.path",
+	"path",
+	"directory",
+	"code.filepath",
+	"code.file.path",
+	"code.stacktrace",
+	// The working directory under its semantic-convention name.
+	"process.working_directory",
 }
 
 // email matches a value that is an email address and nothing else. Only a whole value counts, so a
@@ -53,6 +93,11 @@ var email = regexp.MustCompile(`^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+
 // and any whose string value is the user's home folder or an absolute path under it, from resources, scopes, spans, span events and links,
 // metric data points and exemplars, and log records. A map value is scrubbed key by key; a list
 // holding such a path is dropped whole.
+// It also clears every span status message and every log body that is not the record's event name:
+// both are free text.
+//
+// Claude Code's records are also held to an allow-list, since its tool details may be on: see
+// verified.
 type scrubber struct {
 	names map[string]bool
 	home  string  // cleaned, without a trailing separator; empty when unknown or the root
@@ -61,14 +106,24 @@ type scrubber struct {
 	unknown unknownSet
 }
 
-// note counts the names in m, an already scrubbed attribute map of a Claude Code record, that
-// are not on the pinned list. It reads keys only, never values.
-func (s *scrubber) note(m pcommon.Map) {
-	for k := range m.All() {
-		if !ClaudeCodeAttributes[k] {
+// verified holds m, an already scrubbed attribute map of a Claude Code record, to the names on
+// ClaudeCodeAttributes, and returns how many it dropped. A name that is not on the list is counted
+// by name, never value, then dropped; so is a value that is not a scalar or a
+// list of scalars, which would carry names nobody has read.
+func (s *scrubber) verified(m pcommon.Map) int {
+	n := 0
+	m.RemoveIf(func(k string, v pcommon.Value) bool {
+		known := ClaudeCodeAttributes[k]
+		if !known {
 			s.unknown.add(k)
 		}
-	}
+		if known && scalars(v) {
+			return false
+		}
+		n++
+		return true
+	})
+	return n
 }
 
 func claudeScope(name string) bool { return strings.HasPrefix(name, claudeCodeScope) }
@@ -106,6 +161,14 @@ var accountID = func() map[string]bool {
 func (s *scrubber) attrs(m pcommon.Map) int {
 	n := 0
 	m.RemoveIf(func(k string, v pcommon.Value) bool {
+		// Kept only as a whole string on ynr's own list, whatever the vendor and the record.
+		if k == shellprog.Attribute {
+			if v.Type() == pcommon.ValueTypeStr && shellprog.Known(v.Str()) {
+				return false
+			}
+			n++
+			return true
+		}
 		if s.names[k] || s.drop(v, &n) {
 			n++
 			return true
@@ -120,6 +183,16 @@ func (s *scrubber) attrs(m pcommon.Map) int {
 		}
 		return false
 	})
+	return n
+}
+
+// record scrubs the attributes of one record (not a resource or a scope), holding Claude Code's to
+// the verified list as well.
+func (s *scrubber) record(m pcommon.Map, claude bool) int {
+	n := s.attrs(m)
+	if claude {
+		n += s.verified(m)
+	}
 	return n
 }
 
@@ -151,19 +224,15 @@ func (s *scrubber) traces(td ptrace.Traces) int {
 			n += s.attrs(ss.Scope().Attributes())
 			claude := claudeScope(ss.Scope().Name())
 			for _, sp := range ss.Spans().All() {
-				n += s.attrs(sp.Attributes())
-				if claude {
-					s.note(sp.Attributes())
-				}
+				n += s.record(sp.Attributes(), claude)
 				for _, ev := range sp.Events().All() {
-					n += s.attrs(ev.Attributes())
-					if claude {
-						s.note(ev.Attributes())
-					}
+					n += s.record(ev.Attributes(), claude)
 				}
 				for _, l := range sp.Links().All() {
-					n += s.attrs(l.Attributes())
+					n += s.record(l.Attributes(), claude)
 				}
+				// The message of a failed span is free text, an error string.
+				sp.Status().SetMessage("")
 			}
 		}
 	}
@@ -178,14 +247,33 @@ func (s *scrubber) logs(ld plog.Logs) int {
 			n += s.attrs(sl.Scope().Attributes())
 			claude := claudeScope(sl.Scope().Name())
 			for _, lr := range sl.LogRecords().All() {
-				n += s.attrs(lr.Attributes())
-				if claude {
-					s.note(lr.Attributes())
-				}
+				n += s.record(lr.Attributes(), claude)
+				scrubBody(lr)
 			}
 		}
 	}
 	return n
+}
+
+// scrubBody empties a log body unless it only repeats the record's event name, as Claude Code's
+// does ("claude_code.tool_result" for event.name "tool_result"). Any other body is free text or a
+// structure, and may hold a prompt, a tool's output or an error message.
+func scrubBody(lr plog.LogRecord) {
+	b := lr.Body()
+	if b.Type() == pcommon.ValueTypeEmpty {
+		return
+	}
+	if b.Type() == pcommon.ValueTypeStr {
+		text := b.Str()
+		if text != "" && text == lr.EventName() {
+			return
+		}
+		if v, ok := lr.Attributes().Get("event.name"); ok && v.Str() != "" &&
+			(text == v.Str() || text == "claude_code."+v.Str()) {
+			return
+		}
+	}
+	b.SetStr("")
 }
 
 func (s *scrubber) metrics(md pmetric.Metrics) int {
@@ -205,15 +293,10 @@ func (s *scrubber) metrics(md pmetric.Metrics) int {
 
 func (s *scrubber) metric(m pmetric.Metric, claude bool) int {
 	n := 0
-	point := func(a pcommon.Map) {
-		n += s.attrs(a)
-		if claude {
-			s.note(a)
-		}
-	}
+	point := func(a pcommon.Map) { n += s.record(a, claude) }
 	exemplars := func(es pmetric.ExemplarSlice) {
 		for _, e := range es.All() {
-			n += s.attrs(e.FilteredAttributes())
+			n += s.record(e.FilteredAttributes(), claude)
 		}
 	}
 	switch m.Type() {

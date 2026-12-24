@@ -270,7 +270,11 @@ func info(args []string, stdout, stderr io.Writer) int {
 			_, _ = fmt.Fprintln(stdout, "serving       no")
 		}
 		if r := rep.Relay; r != nil {
-			_, _ = fmt.Fprintf(stdout, "relay         pid %d at %s since %s\n", r.PID, r.Endpoint, r.Since.Format(time.RFC3339))
+			capabilities := r.Capabilities
+			if capabilities == "" {
+				capabilities = "older than 0.2.0"
+			}
+			_, _ = fmt.Fprintf(stdout, "relay         pid %d at %s since %s, capabilities %s\n", r.PID, r.Endpoint, r.Since.Format(time.RFC3339), capabilities)
 		} else {
 			_, _ = fmt.Fprintln(stdout, "relay         no")
 		}

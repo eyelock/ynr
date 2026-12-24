@@ -84,6 +84,9 @@ type RelayInfo struct {
 	PID      int       `json:"pid"`
 	Since    time.Time `json:"since"`
 	Endpoint string    `json:"endpoint"`
+	// Capabilities is the running relay's own, which may be older than the ynr that reads this. It
+	// is empty for a relay older than 0.2.0.
+	Capabilities string `json:"capabilities,omitempty"`
 }
 
 // AcquireRelay takes the relay lock on a writer folder and records info in it, or returns
