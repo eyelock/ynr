@@ -101,6 +101,25 @@ func TestSavedPositionSurvivesANewDeviceNumber(t *testing.T) {
 	}
 }
 
+// An earlier ynr's keys are looked up by inode: the file's device first, else the smallest offset
+// that fits the file, and never one forgotten since.
+func TestLookupOfAnEarlierKey(t *testing.T) {
+	p := &positions{Files: map[string]int64{"1:7": 30, "2:7": 10, "3:7": 90, "1:77": 5, "local.a:7": 1, "x:7": 2}}
+	want := func(dev uint64, off int64, found bool) {
+		t.Helper()
+		got, ok := p.lookup("local.b:7", identity{Dev: dev, Ino: 7}, 50)
+		if got != off || ok != found {
+			t.Fatalf("lookup on device %d = %d, %v; want %d, %v", dev, got, ok, off, found)
+		}
+	}
+	want(1, 30, true)
+	want(9, 10, true)
+	delete(p.Files, "2:7")
+	want(9, 30, true)
+	delete(p.Files, "1:7")
+	want(9, 0, false)
+}
+
 func TestReplacedFileIsReadFromTheStart(t *testing.T) {
 	root, path := openFile(t, "one\n")
 	collect(t, root)

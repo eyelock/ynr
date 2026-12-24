@@ -263,8 +263,10 @@ func relation(column, typ string, files []string) string {
 	for i, f := range files {
 		quoted[i] = literal(f)
 	}
+	// auto_detect is off because the columns are given: left on, DuckDB still runs its
+	// detection, and reading them took about ten times as long.
 	return fmt.Sprintf("read_json([%s], format = 'newline_delimited', compression = 'gzip', "+
-		"filename = true, ignore_errors = true, maximum_object_size = 16777216, columns = {%s: '%s'})",
+		"auto_detect = false, records = true, filename = true, ignore_errors = true, maximum_object_size = 16777216, columns = {%s: '%s'})",
 		strings.Join(quoted, ", "), column, typ)
 }
 

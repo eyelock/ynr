@@ -53,12 +53,37 @@ so there a new line appears within 15 seconds.
 - `--store` reads that store only. If the spool cannot be read, `ynr query` warns and answers from
   the store.
 
-Reading the spool takes longer than reading the store: the lines are read and then parsed on each
-query. Measured on
-2026-12-23 on a spool of 337 MB (18,000 files, about 70 MB a day), a day's window took 3 to 14
-seconds, on a busy machine: over the 2 seconds aimed for. Reading and stamping the lines took under
-a second; most of the rest is DuckDB parsing about 70 MB of JSON again on every query, which only a
-cache beside the spool would avoid.
+## How long a query takes
+
+`sessions` reads six days before its window, so a day's window reads a week of records. Measured on
+2026-12-24 with the full build, on an 8-core macOS laptop with other work running (load 4 to 10).
+
+From a spool nothing had shipped for some days, of 25,700 files and 660 MB, beside a store of 0.5 MB:
+
+| Query | Reading the spool | Listing the store | SQL | Total |
+|---|---|---|---|---|
+| `sessions`, 1 day | 2.8 to 4.3 s | under 0.01 s | 1.6 s | 4.3 to 6 s |
+| `sessions`, 7 days | 3.2 to 4.2 s | 0.02 s | 1.8 to 2 s | 5 to 6 s |
+| `session <id>` | 1.1 s | under 0.01 s | 0.24 s | 1.4 s |
+
+The first read of a spool that is not in the file cache has taken 9 s.
+
+From a store alone (`--store`), holding what `ynr serve` shipped from a copy of that spool:
+
+| Query | Store | Listing the store | SQL | Total |
+|---|---|---|---|---|
+| `sessions`, 1 day | 6,900 batches, 28 MB | 0.03 to 0.07 s | 1.6 to 1.8 s | 1.7 to 1.8 s |
+| `sessions`, 7 days | 6,900 batches, 28 MB | 0.03 s | 1.6 to 1.7 s | 1.7 s |
+| `session <id>` | 68,700 batches, 283 MB | 0.5 s | 8.4 to 9.7 s | 9 to 10 s |
+
+That 28 MB store is one batch in ten of the 283 MB one. On the whole of the larger store `sessions`
+does not finish: DuckDB fills 10 GB of temporary files and stops with an out of memory error.
+
+The aim for a day's window is under 2 seconds. `sessions` from this spool misses it: the SQL alone
+takes 1.6 s, and before it `ynr query` opens every file (0.6 s) and, one line at a time, decodes,
+stamps and writes out each record it needs (2 s). `session <id>` misses it on the larger store, where
+almost all the time goes on reading tens of thousands of small batches. A running `ynr serve` keeps the spool
+from growing this large.
 
 ## JSON answers
 
