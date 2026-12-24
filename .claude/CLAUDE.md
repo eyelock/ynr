@@ -1,6 +1,6 @@
 # ynr
 
-The instructions for working on this repository are in `AGENTS.md` at its root. Read that file first.
+@../AGENTS.md
 
-Contributor skills are in `.agents/skills/`. Claude Code does not load that folder by itself.
-To get them as skills, run this repository's harness: `ynh install . --trust`, then `ynr-dev`.
+The line above loads `AGENTS.md`. Claude Code does not load the skills and agents in `.agents/` by
+itself. To get them, run this repository's harness: `ynh install . --trust`, then `ynr-dev`.
