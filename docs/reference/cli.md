@@ -126,13 +126,20 @@ holds the spool, and then:
    rolled up, then applies `--retain` and `--retain-bytes` once. If compaction fails, nothing is deleted
    from the store.
 
-It runs no hot tier, dashboard or Unix socket, and `--ui` is refused. It prints one line on stderr:
+With a store and `--upstream`, the pass also sends each line to the upstream and waits for the answer
+before the next, so a large backlog arrives whole, and a slow upstream makes the run slower. The first
+line the upstream cannot take, after a few seconds of retries (or 30 seconds with no answer), is the
+last one tried: the rest of the pass goes to the store only, stderr warns how many lines were not sent
+upstream, and they are not sent again. A line the upstream refuses outright (most 4xx answers) is
+counted in that warning and the pass carries on. The exit code does not cover the upstream copy.
+
+It runs no hot tier, dashboard or Unix socket, and `--ui` is refused. It prints this line on stderr:
 
 ```
 ynr: once: read 12 lines, deleted 3 shipped files, evicted 0 unshipped files (0 bytes)
 ```
 
-It exits 0 when everything was shipped, and 20 when something was not (the spool keeps it, up to the cap), when
+It exits 0 when everything was shipped (to the store, or to the upstream if there is no store), and 20 when something was not (the spool keeps it, up to the cap), when
 it was interrupted, when another `ynr serve` holds the spool, or when compaction or retention failed.
 An hour is compacted only once it has been closed for 10 minutes, so what one run ships is compacted by a
 later one. A run can take minutes when there is a large backlog.

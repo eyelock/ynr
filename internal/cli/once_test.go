@@ -128,3 +128,41 @@ func TestServeOnceWithoutAStore(t *testing.T) {
 		t.Fatalf("code %d, %d requests, stderr %q", code, got.Load(), errOut)
 	}
 }
+
+// With a store and an upstream, a backlog longer than the long-running queue all reaches the
+// upstream.
+func TestServeOnceSendsAWholeBacklogUpstream(t *testing.T) {
+	t.Setenv("YNR_UPSTREAM", "")
+	t.Setenv("YNR_UI", "")
+	var got atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		time.Sleep(time.Millisecond)
+		got.Add(1)
+	}))
+	defer srv.Close()
+	const lines = 1500
+	root := onceSpool(t, map[string]string{"a.jsonl": strings.Repeat(onceSpan, lines)})
+	code, _, errOut := run("serve", "--once", "--spool", root, "--store", store.FolderURL(t.TempDir()), "--upstream", srv.URL)
+	if code != ExitOK || got.Load() != lines || strings.Contains(errOut, "not sent upstream") {
+		t.Fatalf("code %d, %d requests, stderr %q", code, got.Load(), errOut)
+	}
+}
+
+// An upstream that cannot take a line is left alone for the rest of the pass, and the store still
+// gets everything.
+func TestServeOnceStopsSendingToAnUnavailableUpstream(t *testing.T) {
+	t.Setenv("YNR_UPSTREAM", "")
+	t.Setenv("YNR_UI", "")
+	var got atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		got.Add(1)
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	root := onceSpool(t, map[string]string{"a.jsonl": strings.Repeat(onceSpan, 100)})
+	code, _, errOut := run("serve", "--once", "--spool", root, "--store", store.FolderURL(t.TempDir()), "--upstream", srv.URL)
+	// One line's retries: a handful of requests, not one or more for each of the 100.
+	if code != ExitOK || got.Load() > 10 || len(left(t, root)) != 0 {
+		t.Fatalf("code %d, %d requests, stderr %q", code, got.Load(), errOut)
+	}
+}

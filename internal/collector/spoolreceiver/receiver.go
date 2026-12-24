@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -102,6 +103,8 @@ type spoolReceiver struct {
 	checker             *registry.Checker // nil when no registry tools are configured
 	bufs                map[string]*bytes.Buffer
 	batches, forwardErr atomic.Int64
+	// upstreamGone is set when a single pass stops sending its best-effort copy.
+	upstreamGone bool
 
 	startOnce, stopOnce sync.Once
 	cancel              context.CancelFunc
@@ -238,6 +241,9 @@ func (r *spoolReceiver) run(ctx context.Context) {
 				zap.Int64("total_bytes", r.reader.Counters.EvictedBytes.Load()), zap.Int64("cap", r.cfg.SpoolCap))
 		}
 		if r.cfg.Once != nil {
+			if n := r.forwardErr.Load(); n > 0 {
+				r.logger.Warn("some lines were not sent upstream, and are not sent again", zap.Int64("lines", n))
+			}
 			r.cfg.Once(r.reader.Counters.Snapshot(), polled)
 			return
 		}
@@ -310,7 +316,7 @@ func (r *spoolReceiver) handle(ctx context.Context, w spool.Writer, line []byte)
 		if err := r.buffer(store.Traces, func() ([]byte, error) { return (&ptrace.JSONMarshaler{}).MarshalTraces(td) }); err != nil {
 			return err
 		}
-		err = r.traces.ConsumeTraces(ctx, td)
+		err = r.forward(ctx, func() error { return r.traces.ConsumeTraces(ctx, td) })
 	case p.Logs != nil:
 		ld, uerr := (&plog.JSONUnmarshaler{}).UnmarshalLogs(line)
 		if uerr != nil {
@@ -325,7 +331,7 @@ func (r *spoolReceiver) handle(ctx context.Context, w spool.Writer, line []byte)
 		if err := r.buffer(store.Logs, func() ([]byte, error) { return (&plog.JSONMarshaler{}).MarshalLogs(ld) }); err != nil {
 			return err
 		}
-		err = r.logs.ConsumeLogs(ctx, ld)
+		err = r.forward(ctx, func() error { return r.logs.ConsumeLogs(ctx, ld) })
 	default:
 		md, uerr := (&pmetric.JSONUnmarshaler{}).UnmarshalMetrics(line)
 		if uerr != nil {
@@ -340,7 +346,7 @@ func (r *spoolReceiver) handle(ctx context.Context, w spool.Writer, line []byte)
 		if err := r.buffer(store.Metrics, func() ([]byte, error) { return (&pmetric.JSONMarshaler{}).MarshalMetrics(md) }); err != nil {
 			return err
 		}
-		err = r.metrics.ConsumeMetrics(ctx, md)
+		err = r.forward(ctx, func() error { return r.metrics.ConsumeMetrics(ctx, md) })
 	}
 	if r.st != nil && err != nil {
 		// With a store, the store is what commits; the pipeline is a best-effort copy, so a slow
@@ -352,6 +358,24 @@ func (r *spoolReceiver) handle(ctx context.Context, w spool.Writer, line []byte)
 		// The destination will never accept this data; retrying would block the spool forever.
 		r.logger.Warn("dropping a line the pipeline permanently rejected", zap.String("writer", w.Rel), zap.Error(err))
 		return spool.ErrMalformed
+	}
+	return err
+}
+
+var errUpstreamGone = errors.New("upstream unreachable")
+
+// forward sends one line down the pipeline. With a store, one pass sends its best-effort copy
+// synchronously, so it stops at the first line the upstream could not take: otherwise an
+// unreachable upstream would cost a full round of retries for every line of the backlog. A line
+// the upstream refuses outright (a permanent error) costs no retries, so the pass carries on.
+func (r *spoolReceiver) forward(ctx context.Context, send func() error) error {
+	if r.upstreamGone {
+		return errUpstreamGone
+	}
+	err := send()
+	if err != nil && r.st != nil && r.cfg.Once != nil && !consumererror.IsPermanent(err) && ctx.Err() == nil {
+		r.upstreamGone = true
+		r.logger.Warn("the upstream could not take a line; sending it no more in this pass", zap.Error(err))
 	}
 	return err
 }
