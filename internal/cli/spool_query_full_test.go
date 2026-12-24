@@ -4,6 +4,8 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -290,5 +292,41 @@ func TestQueryListsSessionsFromTheSpool(t *testing.T) {
 	code, out, errs = run("query", "session", id, "--spool", root)
 	if code != ExitOK || errs != "" || !strings.Contains(out, "ynh.session.started") || !strings.Contains(out, "desk") {
 		t.Fatalf("session = %d %s %s", code, out, errs)
+	}
+}
+
+// TestQuerySessionProgramFromTheSpool: the Claude Code capture read from the spool names the program
+// on one row, and shows no value that is not on the list.
+func TestQuerySessionProgramFromTheSpool(t *testing.T) {
+	root, _, path := spoolQuery(t)
+	b, err := os.ReadFile(filepath.Join("..", "query", "testdata", "claude-code-session.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	appendLines(t, path, strings.Split(strings.TrimSpace(string(b)), "\n")...)
+	code, out, errs := run("query", "session", "0000000000000000000000000000ca93", "--spool", root,
+		"--since", "2026-12-01T00:00:00Z", "--until", "2027-01-01T00:00:00Z", "--format", "json")
+	if code != ExitOK || errs != "" {
+		t.Fatalf("session = %d %s", code, errs)
+	}
+	var res struct {
+		Columns []string
+		Rows    []map[string]any
+	}
+	if err := json.Unmarshal([]byte(out), &res); err != nil {
+		t.Fatal(err)
+	}
+	last := len(res.Columns) - 1
+	if last < 0 || res.Columns[last] != "program" {
+		t.Fatalf("columns = %v", res.Columns)
+	}
+	var named []string
+	for _, row := range res.Rows {
+		if row["program"] != nil {
+			named = append(named, fmt.Sprintf("%v|%v", row["name"], row["program"]))
+		}
+	}
+	if got, want := strings.Join(named, ","), "claude_code.tool|git"; got != want {
+		t.Errorf("rows with a program = %q, want %q", got, want)
 	}
 }

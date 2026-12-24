@@ -15,7 +15,8 @@
 # Being on this list means the name has been seen and read, not that it is safe: tool_input and
 # tool_parameters are on the list and are stripped by the relay (Stripped in scrub.go). So are the
 # names that carry content (user_prompt, prompt_text, prompt, response, llm_request.context,
-# full_command, bash_argv0, gen_ai.tool.definitions). error, which holds raw error strings, is on
+# full_command, gen_ai.tool.definitions). bash_argv0, a shell call's program name, is kept only when
+# its value is on ynr's own list (internal/shellprog). error, which holds raw error strings, is on
 # the list and is dropped from Claude Code's records (claudeStripped in scrub.go).
 #
 # Move ClaudeCodePin and this file together when the pin moves.

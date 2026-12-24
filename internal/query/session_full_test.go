@@ -17,7 +17,9 @@ import (
 // capturedID is the session of testdata/claude-code-session.jsonl: what Claude Code 2.1.357 sent
 // through ynr relay, with OTEL_LOG_TOOL_DETAILS=1, for one run that used a skill, a custom
 // subagent, a shell command and one that failed. Trimmed to the spans and events about tools and
-// requests, with request and tool-call ids renumbered.
+// requests, with request and tool-call ids renumbered. The relay of that day stripped bash_argv0, so
+// it was added by hand to three spans: git on the first Bash call's tool and execution spans, and an
+// unlisted value, as an older relay could have stored, on the failed call's tool span.
 const capturedID = "0000000000000000000000000000ca93"
 
 // claudeCapture is the captured run in a store, and a window that holds it.
@@ -117,7 +119,7 @@ func TestSessionColumnsFromClaudeCode(t *testing.T) {
 	r, p := claudeCapture(t)
 	res := run(t, r, "session", p)
 	const columns = "time,record,name,service,session,seat,detail,outcome,status,duration_ms,item,trace_id,span_id," +
-		"input_tokens,output_tokens,cache_read_tokens,cache_creation_tokens,cost_usd,model,tool_name,skill_name,agent_name,success,tool_use_id,request_id"
+		"input_tokens,output_tokens,cache_read_tokens,cache_creation_tokens,cost_usd,model,tool_name,skill_name,agent_name,success,tool_use_id,request_id,program"
 	if got := strings.Join(res.Columns, ","); got != columns {
 		t.Fatalf("columns = %s", got)
 	}
@@ -160,5 +162,20 @@ func TestSessionPricesTheEventsWhereThereIsNoSpan(t *testing.T) {
 	got := records(run(t, r, "session", Params{Arg: deskID}))
 	if len(got) != 1 || got[0]["input_tokens"] != int64(7) || got[0]["cost_usd"] != 0.5 {
 		t.Fatalf("session = %v", got)
+	}
+}
+
+// program is a listed name, on the claude_code.tool span only: empty on the call's other rows, and
+// for a stored value that is not on the list.
+func TestSessionProgramFromClaudeCode(t *testing.T) {
+	r, p := claudeCapture(t)
+	var named []string
+	for _, m := range records(run(t, r, "session", p)) {
+		if m["program"] != nil {
+			named = append(named, fmt.Sprintf("%v|%v|%v", m["name"], m["tool_use_id"], m["program"]))
+		}
+	}
+	if got, want := strings.Join(named, ","), "claude_code.tool|toolu_03|git"; got != want {
+		t.Errorf("rows with a program = %q, want %q", got, want)
 	}
 }
