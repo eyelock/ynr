@@ -1,0 +1,28 @@
+{
+  "name": "ynr",
+  "interface": {
+    "displayName": "ynr"
+  },
+  "plugins": [
+    {
+      "name": "ynr-guide",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE"
+      }
+    },
+    {
+      "name": "ynr-dev",
+      "source": {
+        "source": "local",
+        "path": "./.agents"
+      },
+      "policy": {
+        "installation": "AVAILABLE"
+      }
+    }
+  ]
+}
