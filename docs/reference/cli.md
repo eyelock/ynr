@@ -238,7 +238,11 @@ the scope, a span, a span event or link, a data point or exemplar, or a log reco
   `OTEL_LOG_TOOL_DETAILS=1`, `tool_input` and `tool_parameters`, dropped whole whatever their value (the seat name of a desk
   subagent survives on `agent.name`, `agent_type` and `subagent_type`);
 - any attribute whose whole value is an email address (a sentence or URL mentioning one is kept);
-- any attribute whose value is the user's home folder or an absolute path under it.
+- any attribute whose value is the user's home folder or an absolute path under it;
+- `bash_argv0`, the program a Claude Code shell call ran, unless its whole value is a word on the
+  list compiled into ynr
+  ([shellprog.go](../../internal/shellprog/shellprog.go)); `full_command` and the other content
+  attributes (`prompt`, `response` and the like) are dropped whole.
 
 A list holding such a value is dropped whole; inside a map value, just the offending keys go.
 `user.name`, which ADR-002 uses for a person's host-qualified handle, is kept until ADR-006

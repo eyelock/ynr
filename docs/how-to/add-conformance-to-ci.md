@@ -114,8 +114,11 @@ relay in its own build, sends it a fixture of vendor records (a span, a metric a
 carrying `cwd`, `host.name`, `user.email`, `tool_input`, `tool_parameters` and the four account ids
 (`user.id`, `user.account_uuid`, `user.account_id`, `organization.id`), and reads the spool the relay
 wrote. The fixture also has Claude Code records, carrying an attribute name that is not verified and
-a raw error string. It fails if any of those keys is still there, if an account id's raw value is, or
-if the unverified attribute or the error string is, and also if the fixture never reached the spool. It needs no scenario and no setting, and it runs once per
+a raw error string, a command line in `full_command` and `tool_parameters`, and `bash_argv0` holding
+an unlisted value, a path and an assignment, and one record with `bash_argv0` `git`. It fails if any
+of those keys is still there (`bash_argv0` excepted), if an account id's raw value is, if the
+unverified attribute, the error string or any part of the command line is, if `git` did not arrive, and
+also if the fixture never reached the spool. It needs no scenario and no setting, and it runs once per
 scenario in the report. It checks the relay that ships in the `ynr` you pinned, so bumping the pin brings the check, and
 the relay it checks, together.
 

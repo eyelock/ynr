@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/eyelock/ynr/internal/shellprog"
 	"github.com/eyelock/ynr/internal/store"
 )
 
@@ -143,13 +144,16 @@ var sessionQuery = Query{
 	SQL:      sessionSQL,
 }
 
+// shellProgramsSQL is shellprog.Names as a list of SQL string literals.
+var shellProgramsSQL = "'" + strings.Join(shellprog.Names, "', '") + "'"
+
 // sessionSQL names the tool, skill and subagent of each record, and puts a request's tokens and cost
 // on one row of it. A Claude Code request is both an llm_request span and an api_request event, so,
 // as sessions does, each figure is taken from one source for the whole session (source below: spans,
 // else events, else ynh.run) and left empty on the others: the rows add up to the sessions total.
 // Only the event names the skill and subagent, so the span takes them from the event of its
 // request_id; a Skill call takes its skill from any record of its tool_use_id.
-const sessionSQL = `
+var sessionSQL = `
 WITH want AS (SELECT replace(lower($arg), '-', '') AS sid), recs AS (
   SELECT time, 'span' AS record, name, service, harness, outcome, status, duration_ms, item_key, model, cost_usd, session_id,
          parent_session(resource, attributes) AS parent, attributes, trace_id, span_id
@@ -174,7 +178,10 @@ WITH want AS (SELECT replace(lower($arg), '-', '') AS sid), recs AS (
                   attr(attributes, 'subagent_type')) AS agent,
          lower(attr(attributes, 'success')) AS success,
          coalesce(attr(attributes, 'tool_use_id'), attr(attributes, 'call_id'), attr(attributes, 'gen_ai.tool.call.id')) AS tool_use_id,
-         attr(attributes, 'request_id') AS request_id
+         attr(attributes, 'request_id') AS request_id,
+         -- Held to the list again here: stored records and older relays can hold other values.
+         CASE WHEN record = 'span' AND name = 'claude_code.tool' AND attr(attributes, 'bash_argv0') IN (` + shellProgramsSQL + `)
+              THEN attr(attributes, 'bash_argv0') END AS program
   FROM mine
 ), used AS (
   SELECT *,
@@ -215,6 +222,6 @@ SELECT time, record, name, service, session_id AS session,
        CASE WHEN source = cache_creation_source THEN cache_creation_tokens END AS cache_creation_tokens,
        CASE WHEN source = cost_source THEN cost END AS cost_usd,
        coalesce(model, attr(attributes, 'model')) AS model,
-       tool_name, skill AS skill_name, agent AS agent_name, success, tool_use_id, request_id
+       tool_name, skill AS skill_name, agent AS agent_name, success, tool_use_id, request_id, program
 FROM filled, chosen
 ORDER BY time, record DESC, name`

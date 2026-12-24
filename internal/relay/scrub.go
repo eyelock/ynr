@@ -9,6 +9,8 @@ import (
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/ptrace"
+
+	"github.com/eyelock/ynr/internal/shellprog"
 )
 
 // Stripped names the attributes the relay always drops, wherever they appear: a person's email
@@ -18,6 +20,9 @@ import (
 // the spool (ADR-006 rule 10). A vendor
 // CLI sends them and not every vendor can be told not to (Codex sends cwd and host.name), so the
 // relay enforces ADR-006's "no content" rule for them at one point, for every vendor.
+//
+// A shell call's program name (shellprog.Attribute) is not on this list: it has a value rule
+// instead, in attrs.
 var Stripped = []string{
 	"user.email",
 	"user.full_name",
@@ -41,7 +46,6 @@ var Stripped = []string{
 	"response",
 	"llm_request.context",
 	"full_command",
-	"bash_argv0",
 	"gen_ai.tool.definitions",
 }
 
@@ -124,6 +128,14 @@ var accountID = func() map[string]bool {
 func (s *scrubber) attrs(m pcommon.Map) int {
 	n := 0
 	m.RemoveIf(func(k string, v pcommon.Value) bool {
+		// Kept only as a whole string on ynr's own list, whatever the vendor and the record.
+		if k == shellprog.Attribute {
+			if v.Type() == pcommon.ValueTypeStr && shellprog.Known(v.Str()) {
+				return false
+			}
+			n++
+			return true
+		}
 		if s.names[k] || s.drop(v, &n) {
 			n++
 			return true

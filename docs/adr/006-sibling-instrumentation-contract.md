@@ -61,8 +61,9 @@ tool.
     metrics and logs (resource, scope, span, span event and link, data point and exemplar, and log
     record attributes). They are dropped, not hashed, with one exception: account ids (below).
     `ynr conformance` checks this: rule 10's scrub check sends a fixture of vendor records carrying
-    these keys, and Claude Code records with an unverified attribute and a raw error string, through
-    the relay and fails if any reaches the spool raw.
+    these keys, and Claude Code records with an unverified attribute, a raw error string, a command
+    line and unlisted program names, through the relay and fails if any reaches the spool raw, or
+    if a listed program name does not.
 
     - **OpenCode is held to an allow-list** (amended 2026-12-22). Nearly all it sends holds paths
       under the home folder, and one log record holds the command line, prompt included, so a strip
@@ -77,6 +78,13 @@ tool.
       records are held to the attribute names verified for the pinned version: any other name is
       dropped, and so are `error` and a span's status message, which carry raw error strings.
       `ynr info` says a relay does this with capabilities 0.2.0 or later.
+    - **A shell call's program name is kept, from a fixed list.** Claude Code names the first
+      program of a shell call in `bash_argv0`, with tool details on or off. The relay keeps the
+      attribute only when its whole value is a word on a list compiled into ynr (`git`, `make`,
+      `npm`, ...), and drops it otherwise, so nothing but one of those words can reach the spool
+      through it. The rule holds for the attribute on any record from any vendor. The list is
+      ynr's own and does not rely on the vendor's. `tool_input`, `tool_parameters` and
+      `full_command` are still stripped whole, and nothing is derived from them.
     - **Account ids are kept only as a keyed one-way hash.** `user.id`, `user.account_uuid`,
       `user.account_id` and `organization.id` are replaced by their HMAC-SHA-256 under
       one fixed secret key per Wheelhouse, held by the Wheelhouse's standing relay, so the same
@@ -243,3 +251,6 @@ tool.
 - 2026-12-23: rule 10 holds Claude Code's records to the verified attribute names and drops their
   raw error strings, so tool details can be on behind the relay
   ([ynr #237](https://github.com/eyelock/ynr/issues/237)).
+- 2026-12-24: rule 10 keeps a shell call's program name (`bash_argv0`), only when it is on ynr's
+  own list ([ynr #239](https://github.com/eyelock/ynr/issues/239)). This replaces the 2026-12-14
+  entry's stripping of `bash_argv0`.

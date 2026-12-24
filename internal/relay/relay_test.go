@@ -1021,16 +1021,16 @@ func TestClaudeCodeList(t *testing.T) {
 func TestScrubber_StripsContentNames(t *testing.T) {
 	s := newScrubber("")
 	m := pcommon.NewMap()
-	for _, k := range []string{"user_prompt", "prompt_text", "prompt", "response", "llm_request.context", "full_command", "bash_argv0", "gen_ai.tool.definitions"} {
+	for _, k := range []string{"user_prompt", "prompt_text", "prompt", "response", "llm_request.context", "full_command", "gen_ai.tool.definitions"} {
 		m.PutStr(k, "secret words")
 	}
 	m.PutInt("gen_ai.usage.input_tokens", 12)
 	m.PutStr("gen_ai.response.model", "claude-opus-5-5")
 	m.PutInt("user_prompt_length", 3)
-	if n := s.attrs(m); n != 8 {
-		t.Errorf("dropped %d, want 8", n)
+	if n := s.attrs(m); n != 7 {
+		t.Errorf("dropped %d, want 7", n)
 	}
-	for _, k := range []string{"user_prompt", "prompt_text", "prompt", "response", "llm_request.context", "full_command", "bash_argv0", "gen_ai.tool.definitions"} {
+	for _, k := range []string{"user_prompt", "prompt_text", "prompt", "response", "llm_request.context", "full_command", "gen_ai.tool.definitions"} {
 		if _, ok := m.Get(k); ok {
 			t.Errorf("%s kept", k)
 		}
@@ -1039,5 +1039,55 @@ func TestScrubber_StripsContentNames(t *testing.T) {
 		if _, ok := m.Get(k); !ok {
 			t.Errorf("%s lost", k)
 		}
+	}
+}
+
+// TestScrubber_ShellProgramName: bash_argv0 is kept only as a whole string on ynr's list, on every
+// kind of record and resource.
+func TestScrubber_ShellProgramName(t *testing.T) {
+	values := []struct {
+		v    any
+		kept bool
+	}{
+		{"git", true}, {"perl", true},
+		{"other", false}, {"/usr/bin/git", false}, {"FOO=secret", false}, {"git status", false},
+		{" git", false}, {"GIT", false}, {"", false}, {int64(1), false}, {true, false},
+		{map[string]any{"git": "git"}, false}, {[]any{"git"}, false},
+	}
+	for _, c := range values {
+		put := func(m pcommon.Map) {
+			if err := m.PutEmpty("bash_argv0").FromRaw(c.v); err != nil {
+				t.Fatal(err)
+			}
+		}
+		td, ld, md := ptrace.NewTraces(), plog.NewLogs(), pmetric.NewMetrics()
+		rs := td.ResourceSpans().AppendEmpty()
+		sp := rs.ScopeSpans().AppendEmpty().Spans().AppendEmpty()
+		lr := ld.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords().AppendEmpty()
+		dp := md.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty().Metrics().AppendEmpty().SetEmptySum().DataPoints().AppendEmpty()
+		maps := []pcommon.Map{rs.Resource().Attributes(), sp.Attributes(), sp.Events().AppendEmpty().Attributes(), lr.Attributes(), dp.Attributes()}
+		for _, m := range maps {
+			put(m)
+		}
+		s := newScrubber("")
+		n := s.traces(td) + s.logs(ld) + s.metrics(md)
+		want := len(maps)
+		if c.kept {
+			want = 0
+		}
+		if n != want {
+			t.Errorf("%#v: dropped %d, want %d", c.v, n, want)
+		}
+		for i, m := range maps {
+			if _, ok := m.Get("bash_argv0"); ok != c.kept {
+				t.Errorf("%#v: map %d kept = %v, want %v", c.v, i, ok, c.kept)
+			}
+		}
+	}
+}
+
+func TestNew_RefusesShellProgramResourceAttr(t *testing.T) {
+	if _, err := New(Config{Dir: t.TempDir(), ResourceAttrs: map[string]string{"bash_argv0": "git"}}); err == nil {
+		t.Error("accepted bash_argv0 as a stamped resource attribute")
 	}
 }

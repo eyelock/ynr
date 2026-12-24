@@ -302,6 +302,7 @@ its row in [`sessions`](#sessions). The answer is never cut.
 | `success` | `true` or `false`, where the record says. |
 | `tool_use_id` | The tool call (`tool_use_id`, else `call_id` or `gen_ai.tool.call.id`): the records of one call share it. |
 | `request_id` | The model request (`request_id`): a tool call's events carry the id of the request that asked for it. |
+| `program` | The first program of a shell call (`bash_argv0`), on the `claude_code.tool` span only: see [the program of a shell call](#the-program-of-a-shell-call). |
 
 A column is empty where the record does not carry it. A skill or subagent name is only as good as what
 the vendor records ([ynh #1375](https://github.com/eyelock/ynh/issues/1375)).
@@ -320,12 +321,26 @@ On a Claude Code span `input_tokens` includes the cache reads and cache writes
 (`gen_ai.usage.input_tokens`), so `cache_read_tokens` and `cache_creation_tokens` overlap it. Where
 the figures come from its `api_request` events, `input_tokens` does not include them.
 
+### The program of a shell call
+
+`program` is filled on a Claude Code `claude_code.tool` span, the one record that carries it, and
+empty on the call's other rows; join them by `tool_use_id`. It shows only a word on the list
+compiled into ynr
+([shellprog.go](../../internal/shellprog/shellprog.go)), whatever the stored record holds.
+
+- One name per call, the first program: `cd x && make` reads `cd`, and `sh -c` or `bash -c` read as
+  the shell.
+- A program outside the list is empty, the YN tools and termq among them, since Claude Code itself
+  sends `other` for them.
+- No subcommand: `git push` reads `git`.
+- Codex, Copilot CLI and OpenCode leave it empty.
+
 ### What other vendors leave empty
 
 | Vendor | Filled | Empty |
 |---|---|---|
-| Codex | `model`, `tool_name`, `agent_name` (`/root` for its main agent), `success`, `tool_use_id` | the tokens and cost columns, `skill_name`, `request_id` |
-| Copilot CLI | `model`, `tool_name`, `tool_use_id` | the tokens and cost columns, `skill_name`, `agent_name`, `success`, `request_id` |
+| Codex | `model`, `tool_name`, `agent_name` (`/root` for its main agent), `success`, `tool_use_id` | the tokens and cost columns, `skill_name`, `request_id`, `program` |
+| Copilot CLI | `model`, `tool_name`, `tool_use_id` | the tokens and cost columns, `skill_name`, `agent_name`, `success`, `request_id`, `program` |
 | OpenCode | `model` | every other new column: the relay keeps its model calls only, and their tokens and cost are not read by this query |
 
 Seen with Codex 0.177.1 and Copilot CLI 1.0.129 running one shell command. Their tokens are not read
