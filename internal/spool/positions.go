@@ -15,6 +15,9 @@ import (
 type positions struct {
 	path  string
 	Files map[string]int64 `json:"files"`
+	// byInode is the keys in Files written by an earlier ynr, by the inode they name, made at
+	// the first lookup that needs it. Nothing adds such a key once the positions are loaded.
+	byInode map[string][]string
 }
 
 func loadPositions(root string) (*positions, error) {
@@ -69,21 +72,40 @@ func (p *positions) lookup(key string, id identity, size int64) (int64, bool) {
 	if off, ok := p.Files[fmt.Sprintf("%d:%d", id.Dev, id.Ino)]; ok {
 		return off, true
 	}
+	if p.byInode == nil {
+		p.indexByInode()
+	}
+	if len(p.byInode) == 0 {
+		return 0, false
+	}
 	var best int64
 	found := false
-	for k, off := range p.Files {
-		dev, ino, ok := strings.Cut(k, ":")
-		if !ok || ino != strconv.FormatUint(id.Ino, 10) || off > size {
-			continue
-		}
-		if _, err := strconv.ParseUint(dev, 10, 64); err != nil {
-			continue
+	for _, k := range p.byInode[strconv.FormatUint(id.Ino, 10)] {
+		off, ok := p.Files[k]
+		if !ok || off > size {
+			continue // forgotten since, or not this file's
 		}
 		if !found || off < best {
 			best, found = off, true
 		}
 	}
 	return best, found
+}
+
+// indexByInode reads the "<device>:<inode>" keys once: a lookup that scanned every entry for
+// each file took most of the time to read a large spool.
+func (p *positions) indexByInode() {
+	p.byInode = map[string][]string{}
+	for k := range p.Files {
+		dev, ino, ok := strings.Cut(k, ":")
+		if !ok {
+			continue
+		}
+		if _, err := strconv.ParseUint(dev, 10, 64); err != nil {
+			continue
+		}
+		p.byInode[ino] = append(p.byInode[ino], k)
+	}
 }
 
 // prune forgets files that no longer exist.
