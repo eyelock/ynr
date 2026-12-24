@@ -29,7 +29,8 @@ type Options struct {
 	InstanceID string
 	// MaxFileBytes rotates the open file once the next line would pass it.
 	MaxFileBytes int64
-	// MaxBytes caps this writer's files on disk. Over it, records are dropped.
+	// MaxBytes caps this writer's files on disk. Over it, records are dropped,
+	// or, in a folder the writers trim, its oldest closed file is removed.
 	MaxBytes int64
 	// SyncTimeout bounds a flush to disk.
 	SyncTimeout time.Duration
@@ -69,6 +70,10 @@ type Writer struct {
 	shutdown   bool
 	syncFile   func(*os.File) error
 	createFile func(path string) (*os.File, error)
+	trimmed    bool // the folder is one the writers keep within the limit
+	limits     trimLimits
+	now        func() time.Time
+	passedAt   time.Time // when this Writer last ran a pass
 }
 
 type closedFile struct {
@@ -98,6 +103,9 @@ func NewWriter(opts Options) *Writer {
 		opts:       opts,
 		syncFile:   (*os.File).Sync,
 		createFile: createExclusive,
+		trimmed:    trimmedFolder(opts.Dir),
+		limits:     defaultTrimLimits,
+		now:        time.Now,
 	}
 }
 
@@ -147,31 +155,56 @@ func (w *Writer) writeLine(line []byte, records int) {
 	}
 	if w.diskBytes+n > w.opts.MaxBytes {
 		w.reclaim()
+		if w.trimmed {
+			w.dropOldest(n)
+		}
 		if w.diskBytes+n > w.opts.MaxBytes {
 			w.dropped.Add(int64(records))
 			return
 		}
 	}
-	if w.f != nil && w.fileBytes+n > w.opts.MaxFileBytes {
-		w.rotate()
-	}
-	if w.f == nil {
-		if err := w.open(); err != nil {
+	for attempt := 0; ; attempt++ {
+		if w.f != nil && w.fileBytes+n > w.opts.MaxFileBytes {
+			w.rotate()
+		}
+		if w.f == nil {
+			if err := w.open(); err != nil {
+				w.errors.Add(1)
+				w.dropped.Add(int64(records))
+				return
+			}
+		}
+		written, err := w.f.Write(line)
+		w.fileBytes += int64(written)
+		w.diskBytes += int64(written)
+		if err != nil {
+			w.errors.Add(1)
+			w.dropped.Add(int64(records))
+			// A partial line ends this file; the reader skips it as malformed and
+			// the next record starts a fresh file.
+			w.rotate()
+			return
+		}
+		// A file removed while this writer was quiet takes the line with it:
+		// write it again into the next one.
+		if !unlinked(w.f) {
+			break
+		}
+		w.forget()
+		if attempt > 0 {
 			w.errors.Add(1)
 			w.dropped.Add(int64(records))
 			return
 		}
 	}
-	written, err := w.f.Write(line)
-	w.fileBytes += int64(written)
-	w.diskBytes += int64(written)
-	if err != nil {
-		w.errors.Add(1)
-		w.dropped.Add(int64(records))
-		// A partial line ends this file; the reader skips it as malformed and
-		// the next record starts a fresh file.
-		w.rotate()
-	}
+	w.trimIfDue()
+}
+
+// forget lets go of an open file that has been removed.
+func (w *Writer) forget() {
+	_ = w.f.Close()
+	w.diskBytes -= w.fileBytes
+	w.f, w.openPath, w.fileBytes = nil, "", 0
 }
 
 // reclaim stops counting closed files the reader has removed.
@@ -224,6 +257,12 @@ func (w *Writer) rotate() {
 	}
 	closedPath := strings.TrimSuffix(w.openPath, ".open.jsonl") + ".jsonl"
 	if err := os.Rename(w.openPath, closedPath); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			// Removed since the last write: nothing left to count.
+			w.diskBytes -= w.fileBytes
+			w.f, w.openPath, w.fileBytes = nil, "", 0
+			return
+		}
 		w.errors.Add(1)
 		closedPath = w.openPath
 	}
@@ -243,8 +282,8 @@ func (w *Writer) Sync() {
 }
 
 // Close flushes the open file to disk, closes it and renames it to .jsonl.
-// Records written after Close are dropped and counted. It is bounded like
-// Sync.
+// Records written after Close are dropped and counted. It then keeps the
+// folder within the limit, if a pass is due. It is bounded like Sync.
 func (w *Writer) Close() {
 	w.bounded(func() {
 		w.mu.Lock()
@@ -254,6 +293,9 @@ func (w *Writer) Close() {
 		w.syncOpen(f)
 		w.mu.Lock()
 		w.rotate()
+		if w.seq > 0 {
+			w.trimIfDue()
+		}
 		w.mu.Unlock()
 	})
 }
