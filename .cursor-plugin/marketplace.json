@@ -1,0 +1,21 @@
+{
+  "name": "ynr",
+  "owner": {
+    "name": "eyelock"
+  },
+  "metadata": {
+    "description": "Use ynr to see what your agent runs did, or contribute to ynr."
+  },
+  "plugins": [
+    {
+      "name": "ynr-guide",
+      "source": "./",
+      "description": "Use ynr: collect telemetry, ask what agent runs did and cost, and work out why records are missing. One skill, useful whether or not ynr is installed."
+    },
+    {
+      "name": "ynr-dev",
+      "source": "./.agents",
+      "description": "Contribute to ynr itself: where the code lives, the checks and how a change ships."
+    }
+  ]
+}

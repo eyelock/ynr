@@ -50,6 +50,24 @@ make full
 ./bin/ynr-full query trace <trace id>                 # one trace as a tree
 ```
 
+## Use it with your AI assistant
+
+The `ynr-guide` plugin teaches your assistant to set ynr up and troubleshoot it.
+
+```bash
+claude plugin marketplace add eyelock/ynr && claude plugin install ynr-guide@ynr
+copilot plugin marketplace add eyelock/ynr && copilot plugin install ynr-guide@ynr
+codex plugin marketplace add eyelock/ynr && codex plugin add ynr-guide@ynr
+```
+
+To add the skill to a ynh harness of your own:
+
+```bash
+ynh include add <harness> github.com/eyelock/ynr --path .agents --pick skills/ynr-guide
+```
+
+To work on ynr itself, see [AGENTS.md](AGENTS.md).
+
 ## The spool exporters
 
 Other tools write the spool with one of two packages, each depending only on its language's
