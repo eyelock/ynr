@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/eyelock/ynr/internal/collector"
@@ -33,7 +34,7 @@ func serveOnce(ctx context.Context, s collector.Settings, c query.Compaction, p 
 	// Compaction goes first: it makes the rollups that outlive the records retention deletes, so
 	// if it fails, nothing is deleted.
 	now := time.Now()
-	c, err = backToTheOldestBatch(ctx, r, c, now)
+	c, err = backToTheOldestNotRolledUp(ctx, r, c, now)
 	if err == nil {
 		_, err = query.Compact(ctx, r, c, now)
 	}
@@ -48,18 +49,41 @@ func serveOnce(ctx context.Context, s collector.Settings, c query.Compaction, p 
 	return code
 }
 
-// backToTheOldestBatch widens c's lookback to every batch the store holds. --once may not have run
-// for longer than the lookback, and what is older must be rolled up before retention deletes it.
-func backToTheOldestBatch(ctx context.Context, r store.Reader, c query.Compaction, now time.Time) (query.Compaction, error) {
-	for _, signal := range []string{store.Traces, store.Logs, store.Metrics} {
-		keys, err := r.List(ctx, signal+"/")
+// backToTheOldestNotRolledUp widens c's lookback to every batch the store holds, and to every
+// compacted hour of a day with no rollup. --once may not have run for longer than the lookback, and
+// what is older must be rolled up before retention deletes it. An earlier run may have compacted a
+// day before it closed, leaving no batch and no rollup.
+func backToTheOldestNotRolledUp(ctx context.Context, r store.Reader, c query.Compaction, now time.Time) (query.Compaction, error) {
+	rolled := map[string]bool{}
+	for _, kind := range []string{store.RollupRuns, store.RollupCost} {
+		keys, err := r.List(ctx, "rollups/"+kind+"/daily/")
 		if err != nil {
 			return c, err
 		}
 		for _, k := range keys {
-			if from, _, _, ok := store.Span(k); ok {
-				c.Lookback = max(c.Lookback, now.Sub(from))
+			rolled[k] = true
+		}
+	}
+	// Logs have no rollup, so only their batches count.
+	for _, prefix := range []string{
+		store.Traces + "/", store.Logs + "/", store.Metrics + "/",
+		"compacted/" + store.Traces + "/", "compacted/" + store.Metrics + "/",
+	} {
+		keys, err := r.List(ctx, prefix)
+		if err != nil {
+			return c, err
+		}
+		for _, k := range keys {
+			from, _, _, ok := store.Span(k)
+			if !ok {
+				continue
 			}
+			if strings.HasPrefix(k, "compacted/") &&
+				rolled[store.RollupKey(store.RollupRuns, store.Daily, from)] &&
+				rolled[store.RollupKey(store.RollupCost, store.Daily, from)] {
+				continue
+			}
+			c.Lookback = max(c.Lookback, now.Sub(from))
 		}
 	}
 	return c, nil

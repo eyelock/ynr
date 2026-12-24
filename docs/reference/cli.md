@@ -122,8 +122,9 @@ holds the spool, and then:
 1. Ships every complete line in the spool, whatever its age, and deletes the closed and [abandoned](spool.md#what-ynr-serve-does-to-it)
    files it shipped.
 2. Applies `--spool-cap`, even when shipping failed.
-3. With a store: compacts it once (**full**), back to its oldest batch, then applies `--retain` and
-   `--retain-bytes` once. If compaction fails, nothing is deleted from the store.
+3. With a store: compacts it once (**full**), back to its oldest batch or the oldest day still to be
+   rolled up, then applies `--retain` and `--retain-bytes` once. If compaction fails, nothing is deleted
+   from the store.
 
 It runs no hot tier, dashboard or Unix socket, and `--ui` is refused. It prints one line on stderr:
 
