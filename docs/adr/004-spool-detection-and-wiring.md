@@ -31,6 +31,12 @@ It is the only contract between a tool and ynr.
   job). If the object store is unreachable for long enough to reach the cap, it evicts the oldest
   closed files first, counting what it drops (`ynr.spool.evicted`), so an outage can never grow
   the spool without limit.
+- A writer that is killed never renames its file. In `local/` and `factory/`, `ynr serve` counts
+  an open file not written to for 7 days as closed: it deletes it once everything in it is
+  committed, and can evict it. A partial last line counts as malformed, as in a closed file. The
+  open file of a standing relay that holds its lock is left alone. `runs/` and `services/` keep
+  their open files. It is 7 days because an exporter goes on writing to a deleted file and loses
+  those records uncounted. (Amended 2026-12-24.)
 - **The spool exporter is shared and generic.** The Go and JavaScript SDKs do not ship an OTLP
   file exporter, and writing the spool correctly is subtle, so it is written once, beside the
   receiver that reads it: a Go module (`github.com/eyelock/ynr/spoolexporter`, released with tags
@@ -52,8 +58,8 @@ files up to their last complete line, under the hostile-input rules in ADR-003. 
 reads to the object store as compressed batches (ADR-005), each named by the spool file and byte
 range it came from, and advances its recorded position in a file only once the batch holding those
 lines has been committed to the store. Shipping is therefore at least once, and duplicates are
-removed downstream (ADR-005). It deletes a closed file only when everything in it is committed, so
-a crash between reading and shipping loses nothing. Whether the spool outlives the job is the
+removed downstream (ADR-005). It deletes a closed file (or an abandoned one, above) only when everything
+in it is committed, so a crash between reading and shipping loses nothing. Whether the spool outlives the job is the
 runner's choice: a persistent volume keeps it for the next `ynr serve`; an ephemeral one is swept
 into ynf's run capture (below).
 

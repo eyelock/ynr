@@ -144,7 +144,7 @@ func NewReader(root string, maxLine int) (*Reader, error) {
 // Poll reads every writer folder once, handing each new complete line to h. A file's position
 // is committed only after h has accepted its lines, and a closed file is deleted only once
 // everything in it is committed, so a crash re-reads rather than loses (shipping is at least
-// once, ADR-004).
+// once, ADR-004). An open file that AbandonedAfter has made abandoned counts as closed.
 func (r *Reader) Poll(ctx context.Context, h Handler) (err error) {
 	writers, err := Writers(r.Root, r.Counters)
 	if err != nil {
@@ -279,10 +279,18 @@ func (r *Reader) pollFile(w Writer, path string, owners []uint32, dev uint64, h 
 		offset = 0 // replaced or truncated: start again
 	}
 	closed := !strings.HasSuffix(path, OpenSuffix)
+	abandoned := false
+	if !closed && !r.follow {
+		fi, err := f.Stat()
+		if err != nil {
+			return err
+		}
+		abandoned = r.abandoned(w, path, fi.ModTime())
+	}
 	if known {
 		r.pos.Files[key] = offset // an entry under an earlier key moves to this one
 	}
-	if r.Ship != nil && !r.due(key, size-offset, closed) {
+	if r.Ship != nil && !r.due(key, size-offset, closed || abandoned) {
 		return nil
 	}
 	if _, err := f.Seek(offset, io.SeekStart); err != nil {
@@ -316,6 +324,8 @@ func (r *Reader) pollFile(w Writer, path string, owners []uint32, dev uint64, h 
 		}
 		return handErr
 	}
+	// An abandoned file counts as closed, unless it was written to while it was being read.
+	closed = closed || (abandoned && handErr == nil && r.stillAbandoned(w, path, size))
 	if handErr == nil && closed && committed < size {
 		// A closed file ending without a newline: the remainder can never become a line.
 		r.Counters.Malformed.Add(1)
@@ -324,7 +334,10 @@ func (r *Reader) pollFile(w Writer, path string, owners []uint32, dev uint64, h 
 	if handErr == nil && closed && committed == size && !r.follow {
 		delete(r.pos.Files, key)
 		delete(seen, key)
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := os.Remove(path); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil // already gone: not this reader's removal to count
+			}
 			return err
 		}
 		r.Counters.Deleted.Add(1)

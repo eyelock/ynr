@@ -36,8 +36,8 @@ type Config struct {
 	// or this large, whichever comes first.
 	ShipAge   time.Duration `mapstructure:"ship_age"`
 	ShipBytes int64         `mapstructure:"ship_bytes"`
-	// SpoolCap caps the whole spool in bytes (ADR-004); over it, the oldest closed files are
-	// evicted and counted. Zero is no cap.
+	// SpoolCap caps the whole spool in bytes (ADR-004); over it, the oldest closed and abandoned
+	// files are evicted and counted. Zero is no cap.
 	SpoolCap int64 `mapstructure:"spool_cap"`
 	// RegistryTools are the tools to ask for their telemetry registries at startup, each by bare
 	// name on the PATH (ADR-007). Empty learns nothing, and then no record is checked or marked.

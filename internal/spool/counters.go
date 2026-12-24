@@ -14,9 +14,9 @@ type Counters struct {
 	Malformed atomic.Int64
 	// Lines counts lines handed on successfully.
 	Lines atomic.Int64
-	// Deleted counts closed files removed after everything in them was committed.
+	// Deleted counts closed and abandoned files removed after everything in them was committed.
 	Deleted atomic.Int64
-	// Evicted and EvictedBytes count closed files deleted unshipped because the spool reached
+	// Evicted and EvictedBytes count closed and abandoned files deleted because the spool reached
 	// its cap (ynr.spool.evicted): data lost to an outage.
 	// OverBudget counts run folders cut off for exceeding their budget (ADR-003).
 	OverBudget   atomic.Int64

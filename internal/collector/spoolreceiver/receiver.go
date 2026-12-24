@@ -206,7 +206,7 @@ func (r *spoolReceiver) run(ctx context.Context) {
 			r.logger.Warn("evicting from the spool", zap.Error(err))
 		}
 		if n := r.reader.Counters.Evicted.Load() - before; n > 0 {
-			r.logger.Warn("ynr.spool.evicted: the spool reached its cap, so its oldest closed files were deleted unshipped",
+			r.logger.Warn("ynr.spool.evicted: the spool reached its cap, so its oldest closed or abandoned files were deleted unshipped",
 				zap.Int64("files", n), zap.Int64("total_files", r.reader.Counters.Evicted.Load()),
 				zap.Int64("total_bytes", r.reader.Counters.EvictedBytes.Load()), zap.Int64("cap", r.cfg.SpoolCap))
 		}
