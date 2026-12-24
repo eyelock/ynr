@@ -206,3 +206,31 @@ func TestLongCostCountsVendorSpend(t *testing.T) {
 		t.Fatalf("note through JSON: %v", err)
 	}
 }
+
+// TestSessionsCountOpenCodeModelCalls: ynr #216. An unended OpenCode session with model-call spans
+// has vendor telemetry, so it is open and then stale, and its requests, tokens and cost are read
+// from those spans, not from its ynh.run span.
+func TestSessionsCountOpenCodeModelCalls(t *testing.T) {
+	r := openStore(t)
+	at := time.Unix(0, 1797980468192750125).UTC()
+	ship(t, r, store.Traces, at, "local.a", relayedOpenCodeRun(t)...)
+	ship(t, r, store.Traces, at, "local.b", traceLine(t,
+		span{trace: traceA, id: "1111111111111111", name: "ynh.run", start: at, dur: time.Second,
+			res:   map[string]any{"service.name": "ynh"},
+			attrs: map[string]any{"ynh.session.id": "PROBE-SESSION-1", "gen_ai.usage.input_tokens": 9999}}))
+
+	for until, outcome := range map[time.Duration]string{time.Minute: OutcomeOpen, time.Hour: OutcomeStale} {
+		res := run(t, r, "sessions", Params{Since: at.Add(-time.Hour), Until: at.Add(until)})
+		row := bySession(res)["PROBE-SESSION-1"]
+		for col, want := range map[string]any{"outcome": outcome, "vendor_telemetry": true,
+			"requests": int64(3), "input_tokens": "2000", "output_tokens": "100", "cost_usd": 0.0075} {
+			got := row[col]
+			if col == "input_tokens" || col == "output_tokens" {
+				got = fmt.Sprint(got)
+			}
+			if !sameValue(got, want) {
+				t.Errorf("until %v: %s = %v (%T), want %v", until, col, got, got, want)
+			}
+		}
+	}
+}

@@ -44,7 +44,7 @@ CREATE MACRO parent_session(res, att) AS
 
 -- True for a record the vendor's own telemetry wrote, not one of ynh's or a sibling tool's: by its
 -- service.name, or its name where a record carries no service.
-CREATE MACRO vendor_record(service, name) AS coalesce(service IN ('claude-code', 'github-copilot'), false)
+CREATE MACRO vendor_record(service, name) AS coalesce(service IN ('claude-code', 'github-copilot', 'opencode'), false)
   OR coalesce(starts_with(service, 'codex'), false)
   OR coalesce(starts_with(name, 'claude_code.'), false) OR coalesce(starts_with(name, 'codex.'), false);
 
