@@ -59,7 +59,7 @@ one hour's prefix rather than every collector's:
 <root>/<signal>/<yyyy>/<mm>/<dd>/<hh>/<collector id>/<ship ulid>_<source>-<from>-<to>.jsonl.gz
 <root>/compacted/<signal>/<yyyy>/<mm>/<dd>/<hh>/part-<n>.parquet           compacted
 <root>/compacted/<signal>/<yyyy>/<mm>/<dd>/<hh>/_manifest-<n>.json
-<root>/rollups/<metrics|runs>/<daily|monthly>/<period>.parquet             rollups
+<root>/rollups/<metrics|runs|cost>/<daily|monthly>/<period>.parquet             rollups
 <root>/index/items/<yyyy>/<mm>/<dd>.parquet                               item index, daily
 <root>/leases/compaction/<signal>/<yyyy>/<mm>/<dd>/<hh>.json                compaction leases
 <root>/registries/<collector id>/<tool>/<version>/<sha256>.json           ADR-007
@@ -149,7 +149,9 @@ only those hours, never a scan of the whole retention window.
 
 **Rollups.** Compaction also writes daily and monthly aggregates of every metric, by its
 attributes, and of every run, from its run span (`ynh.run`), by lane, model, outcome, harness and
-repository: the runners report a run's cost and tokens on its span. A day is rolled up by the
+repository: the runners report a run's cost and tokens on its span. A third, the cost rollup, holds
+what runs cost by day, lane and model, from the vendor's model-call spans as well, with no run id
+(ynr #241). A day is rolled up by the
 hours it was received in, so a record is counted on exactly one day. Long-range views, such as
 cost by model this year, read the rollups in whole days and months, and read the records for the days not rolled up yet (the open day), so a long window is never missing today. Hourly metric detail is kept
 for 30 days and the rollups for 13 months (NFR-15).

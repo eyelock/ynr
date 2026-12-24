@@ -125,9 +125,15 @@ func rollUp(ctx context.Context, r store.Reader, c Compaction, now time.Time, to
 	var errs []error
 	months := map[time.Time]bool{}
 	for d := now.Add(-c.Lookback).Truncate(24 * time.Hour); !d.Add(24 * time.Hour).Add(time.Hour + c.Grace).After(now); d = d.AddDate(0, 0, 1) {
-		need := touched[d]
+		need, costOnly := touched[d], false
 		if !need {
 			have, err := exists(ctx, r, store.RollupKey(store.RollupRuns, store.Daily, d))
+			if err == nil && have {
+				// A day with a runs rollup and no cost rollup was rolled up by an earlier ynr. Only
+				// its cost rollup is added: its runs and metrics rollups are never rewritten.
+				costOnly = true
+				have, err = exists(ctx, r, store.RollupKey(store.RollupCost, store.Daily, d))
+			}
 			if err != nil {
 				errs = append(errs, err)
 				continue
@@ -141,7 +147,11 @@ func rollUp(ctx context.Context, r store.Reader, c Compaction, now time.Time, to
 			}
 		}
 		if need {
-			if err := rollDay(ctx, r, d); err != nil {
+			roll := rollDay
+			if costOnly {
+				roll = backfillCost
+			}
+			if err := roll(ctx, r, d); err != nil {
 				errs = append(errs, err)
 				continue
 			}

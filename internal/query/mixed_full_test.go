@@ -162,7 +162,7 @@ func TestMixedSchemaStoreReadsEverywhere(t *testing.T) {
 			t.Errorf("%s: version %q, received_at %v; want version 2", k, v, recv)
 		}
 	}
-	if len(oldFiles) != 6 || len(newFiles) != 6 { // a part each of traces, logs and metrics, the item index, two rollups
+	if len(oldFiles) != 7 || len(newFiles) != 7 { // a part each of traces, logs and metrics, the item index, three rollups
 		t.Fatalf("%d old and %d new Parquet files", len(oldFiles), len(newFiles))
 	}
 

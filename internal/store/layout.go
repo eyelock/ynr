@@ -119,10 +119,12 @@ func IndexKey(day time.Time) string {
 	return fmt.Sprintf("index/items/%04d/%02d/%02d.parquet", d.Year(), int(d.Month()), d.Day())
 }
 
-// Rollup kinds and periods (ADR-005): run totals and metric aggregates, by day and by month.
+// Rollup kinds and periods (ADR-005): run totals, metric aggregates and
+// what runs cost, by day and by month.
 const (
 	RollupRuns    = "runs"
 	RollupMetrics = "metrics"
+	RollupCost    = "cost"
 	Daily         = "daily"
 	Monthly       = "monthly"
 )
@@ -139,7 +141,7 @@ func RollupKey(kind, period string, t time.Time) string {
 
 var (
 	indexPattern  = regexp.MustCompile(`^index/items/(\d{4})/(\d{2})/(\d{2})\.parquet$`)
-	rollupPattern = regexp.MustCompile(`^rollups/(runs|metrics)/(daily/(\d{4})-(\d{2})-(\d{2})|monthly/(\d{4})-(\d{2}))\.parquet$`)
+	rollupPattern = regexp.MustCompile(`^rollups/(runs|metrics|cost)/(daily/(\d{4})-(\d{2})-(\d{2})|monthly/(\d{4})-(\d{2}))\.parquet$`)
 )
 
 // Span is the time a key's records were received in, from its start to its end, for retention:
