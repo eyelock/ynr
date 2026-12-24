@@ -60,10 +60,13 @@ tool.
     absolute path under it, from traces,
     metrics and logs (resource, scope, span, span event and link, data point and exemplar, and log
     record attributes). They are dropped, not hashed, with one exception: account ids (below).
+    The relay also drops the attribute names that carry prompts, task text, tool inputs and outputs,
+    error message text and file paths, empties span status messages, and empties log bodies that
+    are not the event name ([CLI reference](../reference/cli.md#ynr-relay)).
     `ynr conformance` checks this: rule 10's scrub check sends a fixture of vendor records carrying
-    these keys, and Claude Code records with an unverified attribute, a raw error string, a command
-    line and unlisted program names, through the relay and fails if any reaches the spool raw, or
-    if a listed program name does not.
+    these keys and content, and Claude Code records with an unverified attribute, a raw error string,
+    a command line and unlisted program names, through the relay and fails if any reaches the spool
+    raw, or if a listed program name does not.
 
     - **OpenCode is held to an allow-list** (amended 2026-12-22). Nearly all it sends holds paths
       under the home folder, and one log record holds the command line, prompt included, so a strip
@@ -254,3 +257,6 @@ tool.
 - 2026-12-24: rule 10 keeps a shell call's program name (`bash_argv0`), only when it is on ynr's
   own list ([ynr #239](https://github.com/eyelock/ynr/issues/239)). This replaces the 2026-12-14
   entry's stripping of `bash_argv0`.
+- 2026-12-24: rule 10's relay drops every class ynh's telemetry spec 5.1.1 names, for every vendor:
+  prompt, task, tool input and output, error text and file path attributes, span status messages and
+  log bodies that are not the event name.

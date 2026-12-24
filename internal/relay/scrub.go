@@ -47,12 +47,43 @@ var Stripped = []string{
 	"llm_request.context",
 	"full_command",
 	"gen_ai.tool.definitions",
+	// Prompts and task text under other names.
+	"gen_ai.prompt",
+	"gen_ai.completion",
+	"gen_ai.input.messages",
+	"gen_ai.output.messages",
+	"gen_ai.system_instructions",
+	"request_text",
+	"response_text",
+	"task",
+	"task_text",
+	"task_description",
+	"task.description",
+	// Tool inputs and outputs: Codex sends arguments and output on its tool results.
+	"arguments",
+	"output",
+	"input",
+	"function_args",
+	"gen_ai.tool.call.arguments",
+	"gen_ai.tool.call.result",
+	// Error message text. error.type, error_type, error_class and error_code say what kind of
+	// failure it was, and are kept.
+	"error",
+	"error.message",
+	"error_message",
+	"exception.message",
+	"exception.stacktrace",
+	// File paths, under the home folder or not.
+	"file_path",
+	"file.path",
+	"path",
+	"directory",
+	"code.filepath",
+	"code.file.path",
+	"code.stacktrace",
+	// The working directory under its semantic-convention name.
+	"process.working_directory",
 }
-
-// claudeStripped names what the relay drops from Claude Code's records only, though the names are
-// verified: under OTEL_LOG_TOOL_DETAILS=1 they hold raw error strings, with commands and paths.
-// error_type, error_class and error_code say what kind of failure it was, and are kept.
-var claudeStripped = map[string]bool{"error": true}
 
 // email matches a value that is an email address and nothing else. Only a whole value counts, so a
 // sentence or a URL that mentions one is left alone.
@@ -62,6 +93,8 @@ var email = regexp.MustCompile(`^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+
 // and any whose string value is the user's home folder or an absolute path under it, from resources, scopes, spans, span events and links,
 // metric data points and exemplars, and log records. A map value is scrubbed key by key; a list
 // holding such a path is dropped whole.
+// It also clears every span status message and every log body that is not the record's event name:
+// both are free text.
 //
 // Claude Code's records are also held to an allow-list, since its tool details may be on: see
 // verified.
@@ -75,7 +108,7 @@ type scrubber struct {
 
 // verified holds m, an already scrubbed attribute map of a Claude Code record, to the names on
 // ClaudeCodeAttributes, and returns how many it dropped. A name that is not on the list is counted
-// by name, never value, then dropped; so are claudeStripped, and a value that is not a scalar or a
+// by name, never value, then dropped; so is a value that is not a scalar or a
 // list of scalars, which would carry names nobody has read.
 func (s *scrubber) verified(m pcommon.Map) int {
 	n := 0
@@ -84,7 +117,7 @@ func (s *scrubber) verified(m pcommon.Map) int {
 		if !known {
 			s.unknown.add(k)
 		}
-		if known && !claudeStripped[k] && scalars(v) {
+		if known && scalars(v) {
 			return false
 		}
 		n++
@@ -198,10 +231,8 @@ func (s *scrubber) traces(td ptrace.Traces) int {
 				for _, l := range sp.Links().All() {
 					n += s.record(l.Attributes(), claude)
 				}
-				if claude {
-					// The message of a failed span is free text, an error string.
-					sp.Status().SetMessage("")
-				}
+				// The message of a failed span is free text, an error string.
+				sp.Status().SetMessage("")
 			}
 		}
 	}
@@ -217,10 +248,32 @@ func (s *scrubber) logs(ld plog.Logs) int {
 			claude := claudeScope(sl.Scope().Name())
 			for _, lr := range sl.LogRecords().All() {
 				n += s.record(lr.Attributes(), claude)
+				scrubBody(lr)
 			}
 		}
 	}
 	return n
+}
+
+// scrubBody empties a log body unless it only repeats the record's event name, as Claude Code's
+// does ("claude_code.tool_result" for event.name "tool_result"). Any other body is free text or a
+// structure, and may hold a prompt, a tool's output or an error message.
+func scrubBody(lr plog.LogRecord) {
+	b := lr.Body()
+	if b.Type() == pcommon.ValueTypeEmpty {
+		return
+	}
+	if b.Type() == pcommon.ValueTypeStr {
+		text := b.Str()
+		if text != "" && text == lr.EventName() {
+			return
+		}
+		if v, ok := lr.Attributes().Get("event.name"); ok && v.Str() != "" &&
+			(text == v.Str() || text == "claude_code."+v.Str()) {
+			return
+		}
+	}
+	b.SetStr("")
 }
 
 func (s *scrubber) metrics(md pmetric.Metrics) int {

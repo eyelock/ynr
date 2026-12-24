@@ -437,7 +437,7 @@ func TestScrubber_NoHome(t *testing.T) {
 		s := newScrubber(home)
 		m := pcommon.NewMap()
 		m.PutStr("cwd", "/x")
-		m.PutStr("path", "/Users/a")
+		m.PutStr("where", "/Users/a")
 		if n := s.attrs(m); n != 1 || m.Len() != 1 {
 			t.Errorf("home %q: dropped %d, left %d", home, n, m.Len())
 		}
@@ -936,7 +936,7 @@ func TestRelay_CountsUnknownClaudeCodeNames(t *testing.T) {
 
 // TestRelay_HoldsClaudeCodeToTheVerifiedNames: on a Claude Code record, a name that is not
 // verified, a raw error string and a structured value are dropped, while a verified name and the
-// error's kind are kept; another vendor's records keep both.
+// error's kind are kept; another vendor's records lose the error string too, and keep the rest.
 func TestRelay_HoldsClaudeCodeToTheVerifiedNames(t *testing.T) {
 	dir := t.TempDir()
 	r, stop := start(t, Config{Dir: dir})
@@ -955,12 +955,12 @@ func TestRelay_HoldsClaudeCodeToTheVerifiedNames(t *testing.T) {
 	}
 	stop()
 	got := strings.Join(spoolLines(t, dir), "\n")
-	for _, want := range []string{"kept-name-claude", "kept-kind-claude", "raw-error-codex", "new-value-codex"} {
+	for _, want := range []string{"kept-name-claude", "kept-kind-claude", "new-value-codex"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("%s did not reach the spool", want)
 		}
 	}
-	for _, gone := range []string{"raw-error-claude", "new-value-claude"} {
+	for _, gone := range []string{"raw-error-claude", "raw-error-codex", "new-value-claude"} {
 		if strings.Contains(got, gone) {
 			t.Errorf("%s reached the spool", gone)
 		}
@@ -1089,5 +1089,34 @@ func TestScrubber_ShellProgramName(t *testing.T) {
 func TestNew_RefusesShellProgramResourceAttr(t *testing.T) {
 	if _, err := New(Config{Dir: t.TempDir(), ResourceAttrs: map[string]string{"bash_argv0": "git"}}); err == nil {
 		t.Error("accepted bash_argv0 as a stamped resource attribute")
+	}
+}
+
+// TestScrubBody: a log body survives only when it repeats the record's event name.
+func TestScrubBody(t *testing.T) {
+	for _, tt := range []struct{ eventName, attr, body, want string }{
+		{"codex.tool_result", "", "codex.tool_result", "codex.tool_result"},
+		{"", "codex.user_prompt", "codex.user_prompt", "codex.user_prompt"},
+		{"", "tool_result", "claude_code.tool_result", "claude_code.tool_result"},
+		{"", "tool_result", "cat: no such file", ""},
+		{"codex.tool_result", "", "the prompt", ""},
+		{"", "", "the prompt", ""},
+	} {
+		lr := plog.NewLogRecord()
+		lr.SetEventName(tt.eventName)
+		if tt.attr != "" {
+			lr.Attributes().PutStr("event.name", tt.attr)
+		}
+		lr.Body().SetStr(tt.body)
+		scrubBody(lr)
+		if got := lr.Body().Str(); got != tt.want {
+			t.Errorf("%+v: body = %q", tt, got)
+		}
+	}
+	lr := plog.NewLogRecord()
+	lr.Body().SetEmptyMap().PutStr("text", "the prompt")
+	scrubBody(lr)
+	if got := lr.Body().AsString(); got != "" {
+		t.Errorf("a structured body = %q", got)
 	}
 }

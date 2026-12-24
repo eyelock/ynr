@@ -237,6 +237,15 @@ the scope, a span, a span event or link, a data point or exemplar, or a log reco
   `process.command_line`, `process.command_args`, `process.executable.path`, and the tool details Claude Code adds under
   `OTEL_LOG_TOOL_DETAILS=1`, `tool_input` and `tool_parameters`, dropped whole whatever their value (the seat name of a desk
   subagent survives on `agent.name`, `agent_type` and `subagent_type`);
+- prompts and task text: `user_prompt`, `prompt_text`, `prompt`, `response`, `llm_request.context`, `gen_ai.prompt`,
+  `gen_ai.completion`, `gen_ai.input.messages`, `gen_ai.output.messages`, `gen_ai.system_instructions`, `request_text`,
+  `response_text`, `task`, `task_text`, `task_description`, `task.description`;
+- tool inputs and outputs: `arguments`, `output`, `input`, `function_args`, `full_command`,
+  `gen_ai.tool.definitions`, `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result`;
+- error message text: `error`, `error.message`, `error_message`, `exception.message`, `exception.stacktrace`
+  (`error.type`, `error_type`, `error_class` and `error_code` are kept);
+- file paths: `file_path`, `file.path`, `path`, `directory`, `code.filepath`, `code.file.path`,
+  `code.stacktrace`, `process.working_directory`;
 - any attribute whose whole value is an email address (a sentence or URL mentioning one is kept);
 - any attribute whose value is the user's home folder or an absolute path under it;
 - `bash_argv0`, the program a Claude Code shell call ran, unless its whole value is a word on the
@@ -258,8 +267,11 @@ no key, as in a per-run relay, the relay drops the four attributes and counts th
 Losing or changing the key breaks the grouping across the change: an account before and after
 counts as two, nothing older is exposed, and two Wheelhouses with different keys cannot be linked.
 
-The other attributes are dropped, not hashed. The count is the `attributes stripped` figure in the exit line. Apart
-from the status message of Claude Code's spans, only attributes are scrubbed, not a log record's body or a span's name.
+The other attributes are dropped, not hashed. The count is the `attributes stripped` figure in the exit line.
+
+The relay also empties every span status message, and every log record body that is not the record's event name
+(the event name, the `event.name` attribute, or `claude_code.` before that attribute). Neither is counted as
+stripped. Span names are not scrubbed.
 
 `--resource-attr` runs after that, so it has the last word on its keys. A relay belongs to one
 launch, so stamping the launch's `ynh.session.id` joins a vendor's records to that launch even when

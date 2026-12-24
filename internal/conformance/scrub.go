@@ -39,6 +39,21 @@ var scrubDropped = []string{
 // bash_argv0 does not pass.
 var scrubProgram = regexp.MustCompile(`"key"\s*:\s*"bash_argv0"\s*,\s*"value"\s*:\s*\{\s*"stringValue"\s*:\s*"git"`)
 
+// scrubContent are the keys that carry content (ynh telemetry spec 5.1.1: prompts and task text,
+// tool inputs and outputs, error message text, file paths, process identity), dropped outright too.
+var scrubContent = []string{
+	"user.full_name", "host.id", "host.ip", "host.mac",
+	"process.owner", "process.command", "process.command_line", "process.command_args", "process.executable.path",
+	"user_prompt", "prompt_text", "prompt", "response", "llm_request.context",
+	"gen_ai.tool.definitions", "gen_ai.prompt", "gen_ai.completion", "gen_ai.input.messages",
+	"gen_ai.output.messages", "gen_ai.system_instructions", "request_text", "response_text",
+	"task", "task_text", "task_description", "task.description",
+	"arguments", "output", "input", "function_args", "gen_ai.tool.call.arguments", "gen_ai.tool.call.result",
+	"error", "error.message", "error_message", "exception.message", "exception.stacktrace",
+	"file_path", "file.path", "path", "directory", "code.filepath", "code.file.path",
+	"code.stacktrace", "process.working_directory",
+}
+
 // scrubAccountIDs are the keys the relay replaces by a keyed hash (or drops): the key may stay,
 // the raw value must not.
 var scrubAccountIDs = []string{"user.id", "user.account_uuid", "user.account_id", "organization.id"}
@@ -94,6 +109,8 @@ type scrubFixture struct {
 	unverified, failure, verified string
 	// secret stands for what a command line holds: it must reach no spool line.
 	secret string
+	// content marks the values of the content keys, the log bodies and the span status messages.
+	content string
 }
 
 func newScrubFixture() (*scrubFixture, error) {
@@ -108,11 +125,15 @@ func newScrubFixture() (*scrubFixture, error) {
 		failure:    "command failed: cat /etc/" + tag,
 		verified:   "verified-" + tag,
 		secret:     secret,
+		content:    "content-" + tag,
 	}
 	for _, k := range scrubAccountIDs {
 		f.raw[k] = "scrub-" + tag + "-" + strings.NewReplacer(".", "-", "_", "-").Replace(k)
 	}
 	leaky := func(m pcommon.Map) {
+		for _, k := range scrubContent {
+			m.PutStr(k, f.content)
+		}
 		m.PutStr("cwd", "/work/"+tag+"/project")
 		m.PutStr("host.name", "host-"+tag)
 		m.PutStr("user.email", "person-"+tag+"@example.com")
@@ -139,8 +160,12 @@ func newScrubFixture() (*scrubFixture, error) {
 	sp.SetName("vendor.tool")
 	sp.SetTraceID([16]byte{1})
 	sp.SetSpanID([8]byte{2})
+	sp.Status().SetCode(ptrace.StatusCodeError)
+	sp.Status().SetMessage(f.content)
+	leaky(ss.Scope().Attributes())
 	leaky(sp.Attributes())
 	leaky(sp.Events().AppendEmpty().Attributes())
+	leaky(sp.Links().AppendEmpty().Attributes())
 	cs := rs.ScopeSpans().AppendEmpty()
 	cs.Scope().SetName(claudeScopeName)
 	csp := cs.Spans().AppendEmpty()
@@ -164,14 +189,16 @@ func newScrubFixture() (*scrubFixture, error) {
 	rm.Resource().Attributes().PutStr("service.name", "vendor-fixture")
 	m := rm.ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
 	m.SetName("vendor.tokens")
-	leaky(m.SetEmptySum().DataPoints().AppendEmpty().Attributes())
+	dp := m.SetEmptySum().DataPoints().AppendEmpty()
+	leaky(dp.Attributes())
+	leaky(dp.Exemplars().AppendEmpty().FilteredAttributes())
 	cm := rm.ScopeMetrics().AppendEmpty()
 	cm.Scope().SetName(claudeScopeName)
 	c := cm.Metrics().AppendEmpty()
 	c.SetName("claude_code.token.usage")
-	dp := c.SetEmptySum().DataPoints().AppendEmpty().Attributes()
-	claude(dp)
-	dp.PutStr("bash_argv0", "TOKEN="+secret)
+	cdp := c.SetEmptySum().DataPoints().AppendEmpty().Attributes()
+	claude(cdp)
+	cdp.PutStr("bash_argv0", "TOKEN="+secret)
 	if f.metrics, err = pmetricotlp.NewExportRequestFromMetrics(md).MarshalProto(); err != nil {
 		return nil, err
 	}
@@ -182,6 +209,7 @@ func newScrubFixture() (*scrubFixture, error) {
 	lr := rl.ScopeLogs().AppendEmpty().LogRecords().AppendEmpty()
 	lr.SetEventName("vendor.tool_result")
 	leaky(lr.Attributes())
+	lr.Body().SetStr(f.content)
 	cl := rl.ScopeLogs().AppendEmpty()
 	cl.Scope().SetName(claudeScopeName)
 	clr := cl.LogRecords().AppendEmpty()
@@ -237,7 +265,10 @@ func (f *scrubFixture) leaks(lines [][]byte) []string {
 		if bytes.Contains(l, []byte(`"Bash"`)) {
 			arrived++
 		}
-		for _, k := range scrubDropped {
+		if bytes.Contains(l, []byte(f.content)) {
+			out = append(out, fmt.Sprintf("line %d keeps content (an attribute, a log body or a status message)", i+1))
+		}
+		for _, k := range append(scrubContent, scrubDropped...) {
 			if regexp.MustCompile(`"key"\s*:\s*"` + regexp.QuoteMeta(k) + `"`).Match(l) {
 				out = append(out, fmt.Sprintf("line %d keeps the key %s", i+1, k))
 			}
@@ -327,6 +358,6 @@ func (k *checker) scrub() {
 	case len(k.scrubbed.leaks) > 0:
 		k.fail(10, name, fmt.Sprintf("%d scrubbed value(s) reached the spool through the relay", len(k.scrubbed.leaks)), k.scrubbed.leaks...)
 	default:
-		k.pass(10, name, fmt.Sprintf("a fixture carrying cwd, host.name, user.email, tool_input, tool_parameters and the four account ids, and Claude Code records carrying an unverified attribute, a raw error string, a command line and unlisted program names, went through the relay: %d spool lines, none holding them raw and a listed program name kept", k.scrubbed.lines))
+		k.pass(10, name, fmt.Sprintf("a fixture carrying cwd, host.name, user.email, tool_input, tool_parameters, content (prompts, tool input and output, error text, file paths, log bodies, status messages) and the four account ids, and Claude Code records carrying an unverified attribute, a raw error string, a command line and unlisted program names, went through the relay: %d spool lines, none holding them raw and a listed program name kept", k.scrubbed.lines))
 	}
 }
