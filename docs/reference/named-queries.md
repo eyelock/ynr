@@ -249,7 +249,7 @@ limit.
 | `outcome` | For an ended session, its `ynh.session.outcome`. For one that has not ended, exactly one of the three texts below. |
 | `exit_code` | The tool's exit code, if it ended with one. |
 | `duration_s` | From start to end, in seconds. Empty until it ends. |
-| `requests` | Model requests Claude Code reported. |
+| `requests` | Model requests Claude Code or OpenCode reported. |
 | `input_tokens`, `output_tokens` | Tokens reported. |
 | `cost_usd` | The cost reported. Empty when none was recorded, and 0 only when 0 was reported. |
 | `model_s`, `tool_s`, `waiting_s` | Seconds in model requests, in tools and waiting for a person to allow a tool, summed over Claude Code's spans. They can overlap, so they can add up to more than the session. |
@@ -270,13 +270,15 @@ including metric points. A session with no telemetry is still listed only in a w
 of its records, such as its start: widen `--since` to see an old one. [runs](#runs) and
 [recent](#recent) show only `(open)` and `(stale)`, from the session's spans alone.
 
-A record is the vendor's when its `service.name` is `claude-code` or `github-copilot` or starts with
-`codex`, or its name starts with `claude_code.` or `codex.`. `requests`, `input_tokens`,
+A record is the vendor's when its `service.name` is `claude-code`, `github-copilot` or `opencode` or
+starts with `codex`, or its name starts with `claude_code.` or `codex.`. `requests`, `input_tokens`,
 `output_tokens` and `cost_usd` each come from one place, so nothing is counted twice: Claude Code's
-`llm_request` spans, else its `api_request` events (where it puts its cost), else, for the tokens and
-cost, the session's `ynh.run` span. So `cost_usd` can be filled here where [cost](#cost), which reads
-spans, has none. Other vendors' requests and tokens are not read yet, so those columns are empty for
-their sessions.
+`llm_request` spans and OpenCode's `SessionStep.attempt` spans, else Claude Code's `api_request` events
+(where it puts its cost), else, for the tokens and cost, the session's `ynh.run` span. So `cost_usd` can be filled here where [cost](#cost), which reads
+spans, has none. An OpenCode attempt that failed is counted in `requests` and adds no tokens or cost, and what
+[`cost`](#cost) says is not counted for OpenCode is missing here too. [`session`](#session) does not read OpenCode's tokens or cost yet, so for an OpenCode
+session its rows do not add up to these. Codex's and Copilot CLI's
+requests and tokens are not read yet, so those columns are empty for their sessions.
 
 ## session
 

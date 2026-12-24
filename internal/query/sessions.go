@@ -25,7 +25,8 @@ const sessionLookback = 6 * 24 * time.Hour
 
 // sessionsSQL joins what ynh says of a session (its start, its end) with what the vendor's records
 // say (its requests, tokens, cost and time). Each of requests, tokens and cost comes from one place,
-// so nothing is counted twice: the vendor's llm_request spans, else its api_request events (where
+// so nothing is counted twice: the vendor's model-call spans (Claude Code's
+// llm_request, OpenCode's SessionStep.attempt), else its api_request events (where
 // Claude Code puts its cost), else what a ynh.run span reported. Each table is read once, into sp
 // and lg: a view named twice is planned and read twice. A session that recorded something in the
 // window is listed even when its start was too long ago to have been read, with no start or seat.
@@ -76,6 +77,9 @@ WITH sp AS MATERIALIZED (
   FROM (SELECT DISTINCT session_id, time, attributes FROM lg WHERE event IN ('api_request', 'claude_code.api_request'))
   UNION ALL
   SELECT session_id, 3, cost_usd, attributes FROM sp WHERE name = 'ynh.run'
+  UNION ALL
+  SELECT session_id, 1, TRY_CAST(attr(attributes, 'opencode.usage.cost_usd') AS DOUBLE), attributes
+  FROM sp WHERE name = 'SessionStep.attempt' AND service = 'opencode'
 ), by_source AS (
   SELECT sid, source, count(*) AS requests,
          sum(TRY_CAST(coalesce(attr(attributes, 'gen_ai.usage.input_tokens'), attr(attributes, 'input_tokens')) AS BIGINT)) AS input_tokens,
