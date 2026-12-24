@@ -112,7 +112,8 @@ func AcquireRelay(dir string, info RelayInfo) (*Lock, error) {
 
 // RelayHolder reports which standing relay writes into dir, if any.
 func RelayHolder(dir string) (*RelayInfo, error) {
-	f, err := os.Open(filepath.Join(dir, RelayLockName))
+	// The writer folder is hostile input: never follow a link or block on a pipe planted here.
+	f, err := os.OpenFile(filepath.Join(dir, RelayLockName), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}

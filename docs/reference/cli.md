@@ -92,7 +92,7 @@ Runs in the foreground until Ctrl-C or `SIGTERM`.
 | `--collector-instance` | none | The job within the pool, recorded as data. `YNR_COLLECTOR_INSTANCE`. |
 | `--poll` | `1s` | How often to read the spool. |
 | `--max-line` | `4194304` | The longest line accepted, in bytes. Longer lines are skipped and counted. |
-| `--spool-cap` | `1073741824` | The most the spool may hold, in bytes. Over it, the oldest closed files are evicted and counted. |
+| `--spool-cap` | `1073741824` | The most the spool may hold, in bytes. Over it, the oldest closed and [abandoned](spool.md#what-ynr-serve-does-to-it) files are evicted and counted. |
 | `--hot-window` | `168h` | **full.** How far back the hot tier holds records, for queries. A span is held until it ended that long ago. |
 | `--retain` | `168h` | How long a folder store keeps records. Rollups are kept 13 months. |
 | `--retain-bytes` | `1073741824` | The most a folder store's records may take, in bytes; the oldest go first. `0` is no cap. |
