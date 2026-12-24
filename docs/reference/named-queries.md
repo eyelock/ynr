@@ -213,9 +213,15 @@ has vendor spans, they count and the `ynh.run` span does not; if not, the `ynh.r
 vendor spans received later do not. Each day looks back 7 days, so a run spread over more than that
 may be counted again. A window that starts after a run's first day counts its later spend but not the run.
 
-A day rolled up by an earlier ynr, whose records are gone, has only what `ynh.run` spans reported.
-The answer then says so: a `note` on standard error with the text format, `note` in the JSON, and a
-line on the dashboard.
+A day rolled up by an earlier ynr gets its missing cost rollup from its records only while they are
+all there, which ynr takes to be so while records received before that day are still in the store
+(retention deletes the oldest hours first). Its runs and metrics rollups are not rewritten for this.
+A day whose records are gone or partly gone, and likewise the oldest day in the store, has only what
+`ynh.run` spans reported. The answer then says so: a `note` on standard error with the text format,
+`note` in the JSON, and a line on the dashboard.
+
+A day added this way, or rolled up again, looks back only at the days before it whose records remain,
+so a run spread over an expired day may be counted again.
 
 OpenCode 2.5.1's session-title model call makes no `SessionStep.attempt` span, so its tokens and cost
 are missing. An attempt that failed has a span with no usage, which adds nothing.

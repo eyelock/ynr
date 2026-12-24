@@ -267,7 +267,7 @@ ORDER BY tree.path, t.span_id`,
 		SQL:        costSQL,
 		CostRollup: true,
 		RollupNote: "some days in this window were rolled up before ynr counted vendor spend and their records " +
-			"are gone: for those days, spend that only vendor model-call spans report is left out",
+			"are gone or partly gone: for those days, spend that only vendor model-call spans report is left out",
 		RollupSQL: `
 SELECT '(all seats)' AS seat, coalesce(model, '(unknown)') AS model, sum(runs) AS runs, round(sum(cost_usd), 4) AS cost_usd,
        sum(input_tokens) AS input_tokens, sum(output_tokens) AS output_tokens,

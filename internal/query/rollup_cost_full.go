@@ -128,6 +128,44 @@ func rollDayCost(ctx context.Context, r store.Reader, day time.Time) error {
 	return writeRollup(ctx, db, r, store.RollupCost, store.Daily, day, q)
 }
 
+// costPartial reports whether a day was rolled up with no cost rollup and may since have lost
+// records, so what remains cannot say what it cost. Retention deletes the oldest hours first, so a
+// day is whole while any records received before it are still there.
+func costPartial(ctx context.Context, r store.Reader, day time.Time) (bool, error) {
+	runs, err := exists(ctx, r, store.RollupKey(store.RollupRuns, store.Daily, day))
+	if err != nil || !runs {
+		return false, err
+	}
+	cost, err := exists(ctx, r, store.RollupKey(store.RollupCost, store.Daily, day))
+	if err != nil || cost {
+		return false, err
+	}
+	for _, sig := range signals {
+		for _, prefix := range []string{sig.name + "/", "compacted/" + sig.name + "/"} {
+			keys, err := r.List(ctx, prefix)
+			if err != nil {
+				return false, err
+			}
+			for _, k := range keys {
+				if from, _, _, ok := store.Span(k); ok && from.Before(day) {
+					return false, nil
+				}
+			}
+		}
+	}
+	return true, nil
+}
+
+// backfillCost adds the cost rollup a day rolled up by an earlier ynr lacks, unless the day may
+// have lost records.
+func backfillCost(ctx context.Context, r store.Reader, day time.Time) error {
+	partial, err := costPartial(ctx, r, day)
+	if err != nil || partial {
+		return err
+	}
+	return rollDayCost(ctx, r, day)
+}
+
 // rollMonthCost sums a month's days. A month holding a day rolled up before there was a cost
 // rollup gets none, so that day is still answered on its own.
 func rollMonthCost(ctx context.Context, r store.Reader, month time.Time) error {
@@ -167,7 +205,8 @@ FROM (%s) GROUP BY lane, model`, dateSQL(month), rollupSource(days, costRollupCo
 }
 
 // costRollups is runRollups for cost: the cost rollups for the days that have them, else the
-// day's records, else (a day rolled up before there was a cost rollup, its records gone) its run
+// day's records, else (a day rolled up before there was a cost rollup, its records gone or partly
+// gone) its run
 // rollup, which counts ynh.run spans only and earns the answer a note.
 func costRollups(ctx context.Context, r store.Reader, unshipped Unshipped, q *Query, p Params) (*Result, error) {
 	files, covered, err := rollupFiles(ctx, r, store.RollupCost, p.Since, p.Until)
@@ -193,9 +232,16 @@ func costRollups(ctx context.Context, r store.Reader, unshipped Unshipped, q *Qu
 		if covered[d] {
 			continue
 		}
-		rows, n, err := t.rows(ctx, d)
+		partial, err := costPartial(ctx, r, d)
 		if err != nil {
 			return nil, err
+		}
+		var rows string
+		var n int
+		if !partial {
+			if rows, n, err = t.rows(ctx, d); err != nil {
+				return nil, err
+			}
 		}
 		if rows != "" {
 			res.FromRecords, res.Files = true, res.Files+n

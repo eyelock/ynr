@@ -38,10 +38,18 @@ func rollDay(ctx context.Context, r store.Reader, day time.Time) error {
 	if err != nil {
 		return err
 	}
+	// Asked before the runs rollup is written, which would change the answer.
+	partial, err := costPartial(ctx, r, day)
+	if err != nil {
+		return err
+	}
 	d := "DATE " + literal(day.Format("2006-01-02"))
 	if err := writeRollups(ctx, r, day, store.Daily,
 		macroSQL()+batchSQL(files.Batches)+combinedSQL(files.Parts), dayRunsSQL(d), dayMetricsSQL(d)); err != nil {
 		return err
+	}
+	if partial {
+		return nil
 	}
 	return rollDayCost(ctx, r, day)
 }
