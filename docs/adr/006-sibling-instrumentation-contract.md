@@ -21,8 +21,9 @@ tool.
    spool exporter package for its language (ADR-004), choosing where to write in ADR-004's
    order: another collector only when the operator has set `OTEL_EXPORTER_OTLP_*` explicitly,
    otherwise ynr's spool, otherwise the no-op providers.
-2. **Describes itself** with `service.name`, `service.version` and `service.instance.id`, and
-   honours the standard `OTEL_RESOURCE_ATTRIBUTES`.
+2. **Describes itself** with `service.name`, `service.version` and `service.instance.id`, honours
+   the standard `OTEL_RESOURCE_ATTRIBUTES`, and merges the
+   [session resource variable](#the-session-resource-variable), `YNR_RESOURCE_ATTRIBUTES`.
 3. **Joins the trace it was given.** A process reads `TRACEPARENT` and `TRACESTATE` from its
    environment; a server reads W3C trace context from request headers, MCP included. With none,
    it starts a trace. A vendor CLI that ignores an inbound `TRACEPARENT` is joined by other means
@@ -32,7 +33,8 @@ tool.
    third parties, such as a model API, an identity provider, a forge or a tracker, carry none:
    they never report to ynr, so the headers would only let an outside service correlate our
    requests. A process it spawns inherits its spool folder, unless the tool is the one giving
-   that process a folder of its own (ynf for runs, ADR-004).
+   that process a folder of its own (ynf for runs, ADR-004). It also inherits
+   `YNR_RESOURCE_ATTRIBUTES` unchanged, unless the tool is starting a session.
 5. **Announces each unit of work** with a `started` event when it begins (ADR-002).
 6. **Spans its boundaries, not its functions:** one span per unit of the tool's own work, and a
    child span per call out to another system (git, a forge, a tracker, ynm, a store, a model).
@@ -137,6 +139,56 @@ tool.
 14. **Starts nothing because it found ynr** (NFR-11). It starts `ynr serve` or `ynr relay` only
     when its configuration says so.
 15. **Proves it in CI** with `ynr conformance` (ADR-008).
+
+### The session resource variable
+
+A vendor CLI may not pass `OTEL_RESOURCE_ATTRIBUTES` to the processes it starts
+([below](#what-each-vendor-passes-on)), so a tool it starts cannot tell which session it is in, and
+a session launched from there cannot name its parent. **`YNR_RESOURCE_ATTRIBUTES`** carries the
+same thing under a name those vendors leave alone. A tool merges whatever it holds, so it needs to
+know no other tool's names, and works the same when it is unset.
+
+- **Format:** that of `OTEL_RESOURCE_ATTRIBUTES`: comma-separated `key=value` pairs, values
+  percent-encoded, no spaces. A reader skips a pair it cannot parse and keeps the rest; it never
+  fails on one (rule 12).
+- **Contents:** only what describes the session, within rule 10: its id and its run labels (ynh's
+  are `ynh.session.id` and `ynh.label.<key>`). Never `service.*`; a reader ignores any it finds.
+- **Merge:** a reader takes the attributes of both variables. For a key both carry,
+  `OTEL_RESOURCE_ATTRIBUTES` wins: it is what an operator sets on purpose, and a session started
+  by a tool that predates this variable writes only that one, leaving an older session's value in
+  `YNR_RESOURCE_ATTRIBUTES`. A tool's own `service.name`, `service.version` and
+  `service.instance.id` are not replaced by either.
+- **Who sets it:** a tool that starts a session (`ynh run`) sets it on every start, replacing what
+  it inherited, with the session's own id and labels, the values it adds to
+  `OTEL_RESOURCE_ATTRIBUTES`. With nothing to put in it, it removes it. Every other tool passes it
+  on unchanged. A tool that wants the parent session's id reads it by the merge above before it
+  replaces the variable.
+- **Where a vendor does not pass its environment on**, the tool that starts the session also names
+  the variable in that vendor's configuration for each MCP server it writes (below).
+- **Read once, at process start** (rule 1). A server that several sessions share holds at most one
+  session's value, so its records cannot be placed in the others.
+
+#### What each vendor passes on
+
+Seen 2026-12-24 on macOS: headless runs of each CLI with both variables set, recording what its
+child processes received. "Both" means both variables arrived unchanged; "`YNR_` only" means
+`YNR_RESOURCE_ATTRIBUTES` arrived and `OTEL_RESOURCE_ATTRIBUTES` did not.
+
+| Vendor (version) | Shell command | Hook | MCP server (stdio) |
+|---|---|---|---|
+| Claude Code (2.1.358) | `YNR_` only | `YNR_` only | `YNR_` only |
+| Codex (0.180.0) | both | both | neither; `YNR_` when the server's `env_vars` names it |
+| Copilot CLI (1.0.129) | `YNR_` only | `YNR_` only | both |
+| OpenCode (2.5.1) | both | not checked | both |
+| Cursor agent (2026.12.15) | both | both | neither; `YNR_` when the server's `env` has `"YNR_RESOURCE_ATTRIBUTES": "${env:YNR_RESOURCE_ATTRIBUTES}"` |
+
+- Claude Code gave the same result with its telemetry on and off. The other vendors' own telemetry
+  was not turned on.
+- With the variable unset, Cursor hands the server the text `${env:YNR_RESOURCE_ATTRIBUTES}`, which
+  is not a pair, so a reader skips it.
+- Interactive sessions were not checked, nor OpenCode's background service (it was run with
+  `--standalone`). A service that outlives the run that started it would not have a later session's
+  environment.
 
 **Each tool records its own design where its decisions live:**
 
@@ -260,3 +312,10 @@ tool.
 - 2026-12-24: rule 10's relay drops every class ynh's telemetry spec 5.1.1 names, for every vendor:
   prompt, task, tool input and output, error text and file path attributes, span status messages and
   log bodies that are not the event name.
+- 2026-12-24: rules 2 and 4 name the session resource variable, `YNR_RESOURCE_ATTRIBUTES`, its
+  format and merge, and what each vendor passes on
+  ([ynr #225](https://github.com/eyelock/ynr/issues/225), from the design in
+  [ynr #217](https://github.com/eyelock/ynr/issues/217)). No tool sets or reads it yet:
+  [ynh #1361](https://github.com/eyelock/ynh/issues/1361) and
+  [ynm #253](https://github.com/eyelock/ynm/issues/253) build that, and `ynr conformance` does not
+  check it.
