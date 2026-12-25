@@ -9,6 +9,13 @@
  * over either, records are dropped and counted. Nothing ever throws or
  * reports failure to the SDK.
  *
+ * In a folder named local or factory that is not inside runs or services, a
+ * writer also keeps its own service's files within 256 MiB and 50,000 files,
+ * removing the oldest at most once an hour and recording each removal in
+ * .<service>.trim; there a writer at its 64 MiB cap removes its oldest closed
+ * file instead of dropping records. This needs Unix file ownership, so nothing
+ * is removed on Windows.
+ *
  * Register the exporters with batch processors exporting at least every
  * second; call the providers' forceFlush and then `writer.sync()` at the end
  * of each unit of work, and `writer.close()` after the providers shut down.
@@ -19,6 +26,7 @@ export {
   type SpoolMetricExporterOptions,
   SpoolSpanExporter,
 } from "./exporters.js";
+export { DEFAULT_MAX_FOLDER_BYTES, DEFAULT_MAX_FOLDER_FILES } from "./trim.js";
 export {
   DEFAULT_MAX_BYTES,
   DEFAULT_MAX_FILE_BYTES,

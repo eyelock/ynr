@@ -205,6 +205,9 @@ func (r *Reader) pollWriter(ctx context.Context, w Writer, h Handler, seen map[s
 		if n == RelayLockName || n == RelayAttrsName || n == RelayAttrsName+".tmp" {
 			continue // a standing relay's record of itself, not a spool file
 		}
+		if trimRecordName(n) {
+			continue // the exporters' record of what they removed
+		}
 		if !strings.HasSuffix(n, ClosedSuffix) {
 			r.Counters.Ignored.Add(1)
 			continue
@@ -230,6 +233,13 @@ func (r *Reader) pollWriter(ctx context.Context, w Writer, h Handler, seen map[s
 		}
 	}
 	return nil
+}
+
+// trimRecordName reports whether n is a file the spool exporters keep about their own clean-up:
+// .<service>.trim, what was removed, .<service>.trim-at, when a pass last started, and
+// .<service>.trim-rm-<id>, a file in the instant it is removed (ADR-004).
+func trimRecordName(n string) bool {
+	return strings.HasPrefix(n, ".") && (strings.HasSuffix(n, ".trim") || strings.HasSuffix(n, ".trim-at") || strings.Contains(n, ".trim-rm-"))
 }
 
 // OverBudget reports whether the run's folder is, or is about to be, cut off for exceeding its

@@ -26,7 +26,17 @@ It is the only contract between a tool and ynr.
   which covers the host crashing too; each flush is bounded in time (2 seconds, default) and
   abandoned past it, so a slow network filesystem never blocks the tool (NFR-1).
 - Each writer caps its own files (64 MB, default). Over the cap it drops new records and counts
-  them, and never fails (NFR-1).
+  them, and never fails (NFR-1); in a folder under the limit below, it removes its own oldest
+  closed file instead. (Amended 2026-12-24.)
+- **The writers keep the spool within a limit with no reader running.** In `local/` and
+  `factory/`, never in `runs/` or `services/`, each service's files are kept within 256 MiB and
+  50,000 files, plus up to an hour's writing: at most once an hour, after a write or on close, a
+  writer removes its service's oldest closed files, and open ones not written to for 7 days, down
+  to nine tenths of both. Open files younger than that count towards the limit but cannot be
+  removed, so many killed processes can pass it for a while, and so can a disk too slow for a
+  pass's time limits. Every removal is recorded in `.<service>.trim` before it is made. A writer
+  whose file was removed while it was quiet writes the line again into a new one. The rules are
+  in the [spool reference](../reference/spool.md#the-folder-limit). (Added 2026-12-24.)
 - `ynr serve` also caps the spool as a whole (1 GB on a laptop, default, and configurable for a
   job). If the object store is unreachable for long enough to reach the cap, it evicts the oldest
   closed files first, counting what it drops (`ynr.spool.evicted`), so an outage can never grow
@@ -325,3 +335,5 @@ turns nothing on.
 - 2026-11-09: `ynh.session.id` and the relay's stamp reach vendor metrics, under the one named
   exception to ADR-006 rule 8 (one value per launch, dropped or rolled up by ynr before rollups;
   ynw-j4a7, option B; ynw-8w20). Layers 2 and 3 say so.
+- 2026-12-24: the writers keep `local/` and `factory/` within a limit for each service, with no
+  reader running ([ynr #232](https://github.com/eyelock/ynr/issues/232)).
