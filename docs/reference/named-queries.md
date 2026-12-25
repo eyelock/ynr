@@ -266,7 +266,7 @@ limit.
 | Column | Meaning |
 |---|---|
 | `session` | The `ynh.session.id`. |
-| `seat` | The harness name, or `(unknown)`. |
+| `seat` | The id of the installed harness that was launched (`ynh.harness.name`), or `(unknown)`: see [When the seat is unknown](#when-the-seat-is-unknown). |
 | `parent`, `parent_seat` | The session that launched it and that one's seat. Both can be empty for a session that was launched from inside another. |
 | `vendor`, `focus`, `item`, `lane` | What it was launched with, where recorded. |
 | `started`, `ended` | When it started, and when it ended if it has. |
@@ -304,6 +304,21 @@ spans, has none. An OpenCode attempt that failed is counted in `requests` and ad
 [`cost`](#cost) says is not counted for OpenCode is missing here too. [`session`](#session) does not read OpenCode's tokens or cost yet, so for an OpenCode
 session its rows do not add up to these. Codex's and Copilot CLI's
 requests and tokens are not read yet, so those columns are empty for their sessions.
+
+### When the seat is unknown
+
+The seat is the harness name on ynh's records of the launch. A session reads `(unknown)` when:
+
+- it was launched from a folder, with `--harness-file` or from the current directory. Such a
+  launch has no installed id, and ynh does not send the manifest's `name` in its place; or
+- the query read no record of its start or end that names it, such as a session still running that
+  started before the lookback described above.
+
+The `seat` label is not used instead, although `labels` may show one. ynh passes a session's
+labels on, as `YNH_LABELS`, to the processes it starts, and an inherited label beats the launched
+harness's own manifest ([ynh #1249](https://github.com/eyelock/ynh/issues/1249)). So a launch made
+inside a seat's session carries that seat's label unless its own `--label` says otherwise, and
+falling back to it would count the launch as that seat.
 
 ## session
 
