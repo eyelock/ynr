@@ -9,15 +9,17 @@ starts, stops or changes anything.
 ynr doctor
 ```
 
-Example, in a shell where `OTEL_EXPORTER_OTLP_ENDPOINT` is set and no `ynr serve` is running:
+Example, in a shell where `OTEL_EXPORTER_OTLP_ENDPOINT` is set and a `ynr serve` that ran in the last 7
+days has stopped:
 
 ```text
-ynr v0.2.0-14-g47b1a89 (full)
+ynr v0.6.2-10-g2abb034 (full)
 warn  otlp      OTEL_EXPORTER_OTLP_ENDPOINT set: tools export there instead of to ynr's spool
 ok    path      ynr on PATH is this one: /Users/you/ynr-tutorial/bin/ynr
 ok    spool     /Users/you/ynr-tutorial/state/ynr/spool
-warn  serve     no ynr serve holds the spool, so nothing is shipped
+warn  serve     no ynr serve holds the spool, though one ran in the last 7 days, so nothing is shipped
 ok    relay     no standing ynr relay writes into /Users/you/ynr-tutorial/state/ynr/spool/local
+ok    vendor    no standing relay has reported names outside the Claude Code 2.1.347 list
 ok    backlog   0 files, 0.0 MiB
 ok    store     file:///Users/you/ynr-tutorial/data/ynr/store (0 rollup files)
 warn  queries   no hot tier answering: ynr query reads the store and the spool itself, and needs the full build
