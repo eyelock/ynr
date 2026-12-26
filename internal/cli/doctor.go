@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -18,6 +20,7 @@ import (
 	"github.com/eyelock/ynr/internal/relay"
 	"github.com/eyelock/ynr/internal/spool"
 	"github.com/eyelock/ynr/internal/store"
+	"github.com/eyelock/ynr/spoolexporter"
 )
 
 // A check's result.
@@ -57,13 +60,14 @@ func doctor(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		checkOTLP(os.Environ()),
 		checkPath(),
 		checkSpool(*root),
-		checkServing(*root),
+		checkServing(*root, time.Now()),
 		checkRelay(*root),
 		checkVendorAttrs(*root),
 		checkBacklog(*root, time.Now()),
 		checkStore(*storeURL),
-		checkQueries(ctx, *root),
+		checkQueries(ctx, *root, time.Now()),
 	}
+	checks = append(checks, checkLimits(*root)...)
 	code := ExitOK
 	for _, c := range checks {
 		if c.Status != statusOK {
@@ -118,32 +122,49 @@ func checkPath() check {
 	return check{"path", statusWarn, "ynr on PATH is " + found + ", not this one (" + self + ")"}
 }
 
+// recentServe is how long a ynr serve that stopped is still missed: recording without one is
+// supported, so one that died is noticed and one tried once is not a warning for ever.
+const recentServe = 7 * 24 * time.Hour
+
+// checkSpool looks for local/, the folder tools write to: ynr serve is not needed to make it.
 func checkSpool(root string) check {
 	if root == "" {
 		return check{"spool", statusFail, "no spool root: set --spool or YNR_SPOOL_ROOT"}
 	}
-	fi, err := os.Stat(filepath.Join(root, spool.StateDir))
+	local := filepath.Join(root, spool.LocalDir)
+	fi, err := os.Stat(local)
 	if errors.Is(err, os.ErrNotExist) {
-		return check{"spool", statusWarn, root + " does not exist yet; ynr serve creates it, and tools write nothing until then"}
+		init := "ynr init"
+		if root != defaultRoot() {
+			init += fmt.Sprintf(" --spool %q", root)
+		}
+		return check{"spool", statusWarn, fmt.Sprintf("%s does not exist yet, so tools write nothing; run `%s`, or without ynr `mkdir -p -m 700 %q`", local, init, local)}
 	}
 	if err != nil {
 		return check{"spool", statusFail, err.Error()}
 	}
-	if fi.Mode().Perm()&0o077 != 0 {
-		return check{"spool", statusWarn, fmt.Sprintf("%s is mode %v; only its owner should open it", filepath.Join(root, spool.StateDir), fi.Mode().Perm())}
+	if !fi.IsDir() {
+		return check{"spool", statusFail, local + " is not a folder"}
+	}
+	for _, dir := range []string{local, filepath.Join(root, spool.StateDir)} {
+		if fi, err := os.Stat(dir); err == nil && fi.Mode().Perm()&0o077 != 0 {
+			return check{"spool", statusWarn, fmt.Sprintf("%s is mode %v; only its owner should open it", dir, fi.Mode().Perm())}
+		}
 	}
 	return check{"spool", statusOK, root}
 }
 
-func checkServing(root string) check {
+func checkServing(root string, now time.Time) check {
 	info, err := spool.Holder(root)
 	switch {
 	case err != nil:
 		return check{"serve", statusFail, err.Error()}
-	case info == nil:
-		return check{"serve", statusWarn, "no ynr serve holds the spool, so nothing is shipped"}
+	case info != nil:
+		return check{"serve", statusOK, fmt.Sprintf("pid %d since %s", info.PID, info.Since.Format(time.RFC3339))}
+	case spool.ServedWithin(root, now, recentServe):
+		return check{"serve", statusWarn, "no ynr serve holds the spool, though one ran in the last 7 days, so nothing is shipped"}
 	}
-	return check{"serve", statusOK, fmt.Sprintf("pid %d since %s", info.PID, info.Since.Format(time.RFC3339))}
+	return check{"serve", statusOK, "no ynr serve, and none ran in the last 7 days; tools record without one"}
 }
 
 // checkRelay reports the standing relay writing into the local folder, such as a Wheelhouse's
@@ -185,8 +206,8 @@ func checkVendorAttrs(root string) check {
 		len(names), a.Vendor, a.Version, total, a.Since.Format(time.RFC3339), strings.Join(names, ", "))}
 }
 
-// checkBacklog warns when closed files wait long in the spool: ynr serve ships a closed file at
-// once, so an old one means it is not running or cannot reach its store.
+// checkBacklog warns when closed files wait long in the spool and a ynr serve ran recently: it
+// ships a closed file at once, so an old one means it stopped or cannot reach its store.
 func checkBacklog(root string, now time.Time) check {
 	writers, err := spool.Writers(root, &spool.Counters{})
 	if err != nil {
@@ -213,7 +234,7 @@ func checkBacklog(root string, now time.Time) check {
 		}
 	}
 	detail := fmt.Sprintf("%d files, %.1f MiB", files, float64(bytes)/(1<<20))
-	if !oldest.IsZero() && now.Sub(oldest) > 5*time.Minute {
+	if !oldest.IsZero() && now.Sub(oldest) > 5*time.Minute && spool.ServedWithin(root, now, recentServe) {
 		return check{"backlog", statusWarn, detail + fmt.Sprintf("; a closed file has waited %s to be shipped", now.Sub(oldest).Round(time.Second))}
 	}
 	return check{"backlog", statusOK, detail}
@@ -236,7 +257,7 @@ func checkStore(raw string) check {
 
 // checkQueries asks the running ynr serve for its list of queries, which only a full build's
 // hot tier answers.
-func checkQueries(ctx context.Context, root string) check {
+func checkQueries(ctx context.Context, root string, now time.Time) check {
 	if root == "" {
 		return check{"queries", statusWarn, "no spool root"}
 	}
@@ -248,7 +269,59 @@ func checkQueries(ctx context.Context, root string) check {
 	case err == nil:
 		return check{"queries", statusOK, "ynr serve answers ynr query from its hot tier"}
 	case errors.Is(err, query.ErrNoServer):
-		return check{"queries", statusWarn, "no hot tier answering: ynr query reads the store and the spool itself, and needs the full build"}
+		status := statusOK
+		if spool.ServedWithin(root, now, recentServe) {
+			status = statusWarn
+		}
+		return check{"queries", status, "no hot tier answering: ynr query reads the store and the spool itself, and needs the full build"}
 	}
 	return check{"queries", statusWarn, err.Error()}
 }
+
+// checkLimits reports each tool's files in the spool, and what was removed to keep them within
+// the limit (ADR-004). One over it holds an exporter older than the limit, or had many processes
+// killed.
+func checkLimits(root string) []check {
+	if root == "" {
+		return nil
+	}
+	type key struct{ folder, service string }
+	usage := map[key]spool.Usage{}
+	removed := map[key]spool.Removal{}
+	var keys []key
+	for _, u := range spool.Usages(root) {
+		k := key{u.Folder, u.Service}
+		usage[k], keys = u, append(keys, k)
+	}
+	removals, err := spool.Removals(root)
+	for _, r := range removals {
+		k := key{r.Folder, r.Service}
+		removed[k] = r
+		if _, ok := usage[k]; !ok {
+			keys = append(keys, k)
+		}
+	}
+	slices.SortFunc(keys, func(a, b key) int {
+		return cmp.Or(cmp.Compare(a.folder, b.folder), cmp.Compare(a.service, b.service))
+	})
+	var out []check
+	for _, k := range keys {
+		u, r := usage[k], removed[k]
+		c := check{"limit", statusOK, fmt.Sprintf("%s in %s/: %d files, %.1f MiB", k.service, k.folder, u.Files, mib(u.Bytes))}
+		if r.Files > 0 {
+			c.Detail += fmt.Sprintf("; %d files, %.1f MiB removed, up to %s", r.Files, mib(r.Bytes), r.Through.UTC().Format(time.RFC3339))
+		}
+		if u.Bytes > spoolexporter.DefaultMaxFolderBytes || u.Files > spoolexporter.DefaultMaxFolderFiles {
+			c.Status = statusWarn
+			c.Detail += fmt.Sprintf("; over the limit of %d MiB and %d files: it may hold an exporter older than the limit",
+				spoolexporter.DefaultMaxFolderBytes>>20, spoolexporter.DefaultMaxFolderFiles)
+		}
+		out = append(out, c)
+	}
+	if err != nil {
+		out = append(out, check{"limit", statusWarn, "reading what was removed: " + err.Error()})
+	}
+	return out
+}
+
+func mib(n int64) float64 { return float64(n) / (1 << 20) }

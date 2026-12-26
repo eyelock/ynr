@@ -16,11 +16,12 @@ ynr --help       # every command, flag and environment fallback
 ynr version      # ends (slim) or (full)
 ynr info         # spool root, and whether a serve holds it
 ynr doctor       # why records are not arriving. Only reads.
+ynr init         # make the spool, so tools record with no ynr serve
 ```
 
 There is no per-command help. Run `ynr --help` alone and read the whole text.
-`ynr doctor` exits 1 on any `warn` or `fail`, including harmless ones such as no
-`ynr serve` running. Read each line, not just the exit code.
+`ynr doctor` exits 1 on any `warn` or `fail`, including harmless ones such as a
+`ynr serve` that stopped in the last 7 days. Read each line, not just the exit code.
 
 If `ynr` is missing: `brew install eyelock/tap/ynr` (the full build).
 

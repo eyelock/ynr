@@ -24,6 +24,7 @@ only in the full build; the slim build refuses it with a message that says so. A
 |---|---|---|
 | `ynr version` | both | Prints the version and the build: `v0.2.2 (full)`. |
 | `ynr info` | both | Prints the version, the build, the capabilities version, the spool root, and whether a `ynr serve` holds the spool. |
+| `ynr init` | both | Creates the spool's folders, and exits. |
 | `ynr doctor` | both | Checks this machine's setup. Only reads. |
 | `ynr serve` | both; some flags full | Reads the spool, stamps, ships to a store. |
 | `ynr central` | full | Reads a shared store; hot tier, compaction, queries, dashboard behind sign-in. |
@@ -55,6 +56,15 @@ details may be on behind it. A relay ynr starts for a run or a launch has the to
 `capabilities`. A standing relay may have been started by an older ynr, so read `relay.capabilities`
 for one: a relay older than 0.2.0 reports none.
 
+### ynr init
+
+```
+ynr init [--spool <root>]
+```
+
+Creates the folders `ynr serve` creates, so that tools record with no `ynr serve`, and exits. It is
+safe to run again. `--spool` is as for `info`.
+
 ### ynr doctor
 
 ```
@@ -67,8 +77,8 @@ ynr doctor [--spool <root>] [--store <url>] [--format text|json]
 | `--store` | `file://$XDG_DATA_HOME/ynr/store`, or `file://~/.local/share/ynr/store` | The store `ynr serve` ships to. `YNR_STORE`. |
 | `--format` | `text` | `text` or `json`: `version`, `build` and `checks`, each with `name`, `status` and `detail`. |
 
-Checks, in order: `otlp`, `path`, `spool`, `serve`, `relay`, `vendor`, `backlog`, `store`, `queries`. Each is
-`ok`, `warn` or `fail`. Exit 1 if any is not `ok`.
+Checks, in order: `otlp`, `path`, `spool`, `serve`, `relay`, `vendor`, `backlog`, `store`, `queries`, then one
+`limit` for each service with files or removals in the spool. Each is `ok`, `warn` or `fail`. Exit 1 if any is not `ok`.
 
 ### ynr serve
 

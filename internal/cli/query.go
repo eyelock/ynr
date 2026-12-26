@@ -7,9 +7,11 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -17,6 +19,7 @@ import (
 	"time"
 
 	"github.com/eyelock/ynr/internal/query"
+	"github.com/eyelock/ynr/internal/spool"
 	"github.com/eyelock/ynr/internal/store"
 	"github.com/eyelock/ynr/internal/unshipped"
 )
@@ -84,11 +87,15 @@ func queryCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	// Ask the running ynr serve, whose hot tier answers in milliseconds; read the store
 	// directly when none answers, or when --store names one.
 	if !direct {
-		for _, socket := range querySockets(*root, *socketFlag) {
+		for i, socket := range querySockets(*root, *socketFlag) {
 			doc, res, err := query.Ask(ctx, socket, name, raw)
 			var se *query.ServerError
 			switch {
 			case err == nil:
+				// The first socket is the ynr serve of this spool; a central answers for other machines too.
+				if i == 0 && *socketFlag == "" && *root != "" {
+					res.Removed = removedSince(*root, doc.Since)
+				}
 				return write(stdout, stderr, *format, q, query.Params{Arg: doc.Arg, Lane: doc.Lane, Labels: doc.Labels, Since: doc.Since, Until: doc.Until}, res)
 			case errors.As(err, &se) && se.Status == http.StatusBadRequest:
 				_, _ = fmt.Fprintf(stderr, "ynr: %v\n", err)
@@ -133,7 +140,29 @@ func queryCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		_, _ = fmt.Fprintf(stderr, "ynr: %v\n", err)
 		return ExitAdapter
 	}
+	if spooled != nil {
+		// Read after the spool, so a pass made during the query is seen.
+		res.Removed = removedSince(*root, p.Since)
+	}
 	return write(stdout, stderr, *format, q, p, res)
+}
+
+// removedSince names each service that removed spool files written after since to keep within its
+// limit, so a window starting before then may miss records.
+func removedSince(root string, since time.Time) []query.Removed {
+	// What cannot be read is ynr doctor's to report.
+	removals, _ := spool.Removals(root)
+	latest := map[string]time.Time{}
+	for _, r := range removals {
+		if r.Through.After(since) && r.Through.After(latest[r.Service]) {
+			latest[r.Service] = r.Through
+		}
+	}
+	var out []query.Removed
+	for _, s := range slices.Sorted(maps.Keys(latest)) {
+		out = append(out, query.Removed{Service: s, Through: latest[s].UTC()})
+	}
+	return out
 }
 
 // withHangUp also cancels ctx on SIGHUP, unless the process was started ignoring it, as under
@@ -196,6 +225,13 @@ func write(stdout, stderr io.Writer, format string, q *query.Query, p query.Para
 		return ExitOK
 	}
 	writeTable(stdout, res)
+	if len(res.Removed) > 0 {
+		var who []string
+		for _, r := range res.Removed {
+			who = append(who, r.Service+" up to "+r.Through.Format(time.RFC3339))
+		}
+		_, _ = fmt.Fprintf(stderr, "ynr: warning: records may be missing: spool files were removed to keep within the limit (%s)\n", strings.Join(who, ", "))
+	}
 	if res.Note != "" {
 		_, _ = fmt.Fprintf(stderr, "ynr: note: %s\n", res.Note)
 	}

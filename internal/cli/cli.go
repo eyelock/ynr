@@ -43,6 +43,7 @@ const usage = `ynr: your named reporting
 Usage:
   ynr version
   ynr info [--spool <root>] [--format text|json]
+  ynr init [--spool <root>]
   ynr doctor [--spool <root>] [--store <url>] [--format text|json]
   ynr serve [--spool <root>] [--store <url>] [--upstream <otlp-http-endpoint>] [--upstream-header name=value]
             [--collector-id <id>] [--collector-instance <id>] [--poll 1s]
@@ -97,6 +98,9 @@ test are found by bare name on the PATH.
 ynr tail follows what tools write to the spool as it is written, until Ctrl-C. It only watches:
 ynr serve still ships everything.
 
+ynr init creates the spool's folders, as ynr serve does, so that tools record without a
+ynr serve. It is safe to run again.
+
 ynr telemetry registry prints the names ynr itself writes, as every YN tool prints its own.
 
 ynr query with no name lists the named queries. With no server to ask, it reads the store and the
@@ -143,6 +147,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return ExitOK
 	case "info":
 		return info(args[1:], stdout, stderr)
+	case "init":
+		return initCmd(args[1:], stdout, stderr)
 	case "serve":
 		return serve(ctx, args[1:], stderr)
 	case "central":
@@ -225,6 +231,28 @@ func defaultStore() string {
 		base = filepath.Join(home, ".local", "share")
 	}
 	return store.FolderURL(filepath.Join(base, "ynr", "store"))
+}
+
+// initCmd creates the spool, so that tools record with no ynr serve (ADR-004).
+func initCmd(args []string, stdout, stderr io.Writer) int {
+	fs := flags("init", stderr)
+	root := fs.String("spool", defaultRoot(), "spool root (YNR_SPOOL_ROOT)")
+	if err := fs.Parse(args); err != nil {
+		return ExitUsage
+	}
+	if !noArgs(fs, stderr) {
+		return ExitUsage
+	}
+	if *root == "" {
+		_, _ = fmt.Fprintln(stderr, "ynr: no spool root: set --spool or YNR_SPOOL_ROOT")
+		return ExitConfig
+	}
+	if err := spool.Init(*root); err != nil {
+		_, _ = fmt.Fprintf(stderr, "ynr: creating the spool: %v\n", err)
+		return ExitAdapter
+	}
+	_, _ = fmt.Fprintf(stdout, "spool ready at %s\n", *root)
+	return ExitOK
 }
 
 // infoReport is ynr info's JSON (ADR-004).
