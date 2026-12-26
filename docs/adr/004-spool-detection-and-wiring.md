@@ -96,8 +96,10 @@ serve --once` sends that copy line by line, so a slow upstream does slow its pas
 the first line the upstream cannot take.)
 
 **Detection decides where to write; configuration decides what runs** (NFR-11). No tool starts
-`ynr` because it found it. On a laptop, the person runs `ynr serve`, which creates the spool on
-first start.
+`ynr` because it found it. On a laptop, the spool is made by `ynr serve` on first start, or without
+one by `ynr init`, or where ynr is not installed by `mkdir -p -m 700 "${XDG_STATE_HOME:-$HOME/.local/state}/ynr/spool/local"` (the mode keeps other accounts out).
+(Amended 2026-12-26: recording without a `ynr serve` is supported, so `ynr doctor` looks for
+`local/`, and warns about a missing serve only if one ran in the last 7 days.)
 
 **`ynr` is a command, not a service.** Every role runs in the foreground: it logs to stderr, runs
 until it is stopped (Ctrl-C or `SIGTERM`, after a bounded flush), and exits. ynr never daemonises

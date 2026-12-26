@@ -70,6 +70,15 @@ type Result struct {
 	FromRollups, FromRecords bool
 	// Note says what the answer leaves out, or is empty.
 	Note string
+	// Removed names each service whose spool files were removed, to keep within the limit, from
+	// inside the window.
+	Removed []Removed
+}
+
+// Removed is one service's removals: files written up to Through are gone.
+type Removed struct {
+	Service string    `json:"service"`
+	Through time.Time `json:"through"`
 }
 
 // LongRange is the longest window a query with rollups answers from records; longer windows

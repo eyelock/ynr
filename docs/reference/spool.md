@@ -9,6 +9,9 @@ The spool root is, in order: `--spool`, `YNR_SPOOL_ROOT`, `$XDG_STATE_HOME/ynr/s
 `~/.local/state/ynr/spool`. A tool writes into one writer folder under it, named by `YNR_SPOOL`, or by
 default `<root>/local`.
 
+`ynr serve` creates the spool's folders, and so does `ynr init [--spool <root>]`, which then exits.
+Without ynr, `mkdir -p -m 700 "${XDG_STATE_HOME:-$HOME/.local/state}/ynr/spool/local"` is enough.
+
 ## Layout
 
 ```text
@@ -121,6 +124,10 @@ removed none). **A reader takes the last line of each `pass`, adds up `files` an
 the latest `through`.** A killed pass therefore over-reports and never hides a loss, and two passes at
 once add up. The count can include records `ynr serve` had already shipped from a file still open.
 `ynr serve`'s own removals are not written here.
+
+`ynr doctor` shows, for each service, its files and bytes and what was removed and up to when, and
+warns about a service over the limit. `ynr query` says when its window starts before a `through`
+([Named queries](named-queries.md#json-answers)). Both read ynf's `manifests/.ynf.trim` too.
 
 A pass renames a file to `.<service>.trim-rm-<id>` for the instant it takes to remove it, so two passes
 never count one removal twice; the next listing removes one a killed pass left behind.

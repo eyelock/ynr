@@ -88,9 +88,15 @@ from growing this large.
 ## JSON answers
 
 `--format json`, and the server's endpoint, answer with `version`, `query`, `since`, `until`,
-`columns` and `rows` (and `arg`, `lane`, `labels` and `note` where given). This is a contract, and
+`columns` and `rows` (and `arg`, `lane`, `labels`, `note` and `removed` where given). This is a contract, and
 `version` is 1. A new field or column does not change it. Removing or renaming a field or column
 raises it. Read rows by column name, not position.
+
+`removed` is there when spool files written inside the window were removed to keep within
+[the folder limit](spool.md#the-folder-limit), so records may be missing:
+`[{"service":"ynm","through":"2026-12-20T17:04:11Z"}]`. The text output says the same in one line on
+stderr. Only `ynr query` adds it, from the spool on this machine; an answer from `--store`, from
+`ynr central` or from the server's endpoint has none.
 
 ## runs
 

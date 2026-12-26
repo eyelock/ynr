@@ -36,7 +36,7 @@ docker run --rm -d --name jaeger -p 16686:16686 -p 4318:4318 jaegertracing/jaege
 ```
 
 `ynr serve` creates the spool at `$XDG_STATE_HOME/ynr/spool` (or `~/.local/state/ynr/spool`) on
-first start. Anything a tool writes into its `local/` folder as OTLP JSON lines then appears in
+first start, and `ynr init` creates it with no `ynr serve`. Anything a tool writes into its `local/` folder as OTLP JSON lines then appears in
 Jaeger at http://localhost:16686.
 
 Ask the store what happened, with the full build (DuckDB, so cgo):
