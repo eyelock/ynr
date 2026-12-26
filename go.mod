@@ -12,7 +12,7 @@ require (
 	github.com/aws/smithy-go v1.31.2
 	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/duckdb/duckdb-go/v2 v2.20001.0
-	github.com/eyelock/ynr/spoolexporter v0.5.0
+	github.com/eyelock/ynr/spoolexporter v0.6.0
 	go.opentelemetry.io/collector/component v1.73.0
 	go.opentelemetry.io/collector/component/componenttest v0.167.0
 	go.opentelemetry.io/collector/confmap v1.73.0
