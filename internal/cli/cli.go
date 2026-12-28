@@ -109,7 +109,8 @@ spool itself, which needs the full build: it includes DuckDB.
 ynr serve ships to a store, by default a folder on this machine, and optionally also forwards to
 an OTLP/HTTP endpoint. --store "" ships only to the upstream. In the full build it also keeps the
 store's recent records in a hot tier and answers ynr query from it. A folder store keeps records
-7 days and at most 1 GiB, and rollups 13 months. Handles listed in --erase read as (erased)
+7 days and at most 1 GiB, and rollups 13 months; ynr deletes nothing from an S3 store for
+retention, which is the bucket's lifecycle rules. Handles listed in --erase read as (erased)
 everywhere, and are removed from the store at the next compaction.
 
 --registry-tools names the tools whose telemetry registries ynr learns at startup, each by its
@@ -353,8 +354,8 @@ func serve(ctx context.Context, args []string, stderr io.Writer) int {
 	debug := fs.Bool("debug", false, "also print a summary of what is shipped")
 	hotWindow := fs.Duration("hot-window", 7*24*time.Hour, "how far back the hot tier holds records, for queries (full build only)")
 	spoolCap := fs.Int64("spool-cap", 1<<30, "the most the spool may hold, in bytes; over it the oldest closed and abandoned files are evicted and counted")
-	retain := fs.Duration("retain", store.LaptopRetention.Records, "how long a folder store keeps records; rollups are kept 13 months")
-	retainBytes := fs.Int64("retain-bytes", store.LaptopRetention.MaxBytes, "the most a folder store's records may take, in bytes; the oldest go first (0: no cap)")
+	retain := fs.Duration("retain", store.LaptopRetention.Records, "how long a folder store keeps records; rollups are kept 13 months; a bucket's lifecycle rules do this on S3")
+	retainBytes := fs.Int64("retain-bytes", store.LaptopRetention.MaxBytes, "the most a folder store's records may take, in bytes; the oldest go first (0: no cap); not applied to S3")
 	erase := fs.String("erase", env("YNR_ERASE", ""), "a file of handles to erase, one per line (YNR_ERASE)")
 	ui := fs.String("ui", env("YNR_UI", ""), "serve the local dashboard on this loopback address, such as 127.0.0.1:4319 (full build only) (YNR_UI)")
 	registryTools := fs.String("registry-tools", env("YNR_REGISTRY_TOOLS", ""), "tools whose telemetry registries to learn at startup, by bare name on the PATH, comma separated, such as ynh,ynf,ynm (YNR_REGISTRY_TOOLS)")

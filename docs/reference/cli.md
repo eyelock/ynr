@@ -105,8 +105,8 @@ Runs in the foreground until Ctrl-C or `SIGTERM`. With [`--once`](#ynr-serve---o
 | `--max-line` | `4194304` | The longest line accepted, in bytes. Longer lines are skipped and counted. |
 | `--spool-cap` | `1073741824` | The most the spool may hold, in bytes. Over it, the oldest closed and [abandoned](spool.md#what-ynr-serve-does-to-it) files are evicted and counted. |
 | `--hot-window` | `168h` | **full.** How far back the hot tier holds records, for queries. A span is held until it ended that long ago. |
-| `--retain` | `168h` | How long a folder store keeps records. Rollups are kept 13 months. |
-| `--retain-bytes` | `1073741824` | The most a folder store's records may take, in bytes; the oldest go first. `0` is no cap. |
+| `--retain` | `168h` | How long a folder store keeps records. Rollups are kept 13 months. Applies only when `--store` is a folder; a bucket's lifecycle rules do this on S3. |
+| `--retain-bytes` | `1073741824` | The most a folder store's records may take, in bytes; the oldest go first. `0` is no cap. Applies only to a folder store. |
 | `--erase` | none | A file of handles to erase, one on each line. `YNR_ERASE`. |
 | `--ui` | off | **full.** Serves the local dashboard on this address, which must be loopback (`127.0.0.1`, `::1` or `localhost`). `YNR_UI`. |
 | `--registry-tools` | none | Tools whose telemetry registries to learn at startup, comma separated, each run by bare name on `PATH` as `<tool> telemetry registry --format json`. A tool that is missing or fails is logged and skipped. `YNR_REGISTRY_TOOLS`. |
@@ -133,8 +133,8 @@ holds the spool, and then:
    files it shipped.
 2. Applies `--spool-cap`, even when shipping failed.
 3. With a store: compacts it once (**full**), back to its oldest batch or the oldest day still to be
-   rolled up, then applies `--retain` and `--retain-bytes` once. If compaction fails, nothing is deleted
-   from the store.
+   rolled up, then applies `--retain` and `--retain-bytes` once to a folder store. If compaction fails,
+   nothing is deleted from the store. Retention deletes nothing from an S3 store.
 
 With a store and `--upstream`, the pass also sends each line to the upstream and waits for the answer
 before the next, so a large backlog arrives whole, and a slow upstream makes the run slower. The first

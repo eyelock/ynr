@@ -2,7 +2,11 @@ package store
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -73,5 +77,27 @@ func TestSpanOnlyKnowsReadersKeys(t *testing.T) {
 		if _, _, _, ok := Span(key); ok {
 			t.Errorf("%s has a span", key)
 		}
+	}
+}
+
+// A bucket's lifecycle rules are its retention, so Retain sends an S3 store nothing: no listing
+// and no delete (ynr #269).
+func TestRetainLeavesAnS3StoreAlone(t *testing.T) {
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer srv.Close()
+	t.Setenv("AWS_ACCESS_KEY_ID", "test")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "test")
+	r, err := OpenReader("s3://bucket/ynr?region=eu-west-2&path_style=true&cache=" + url.QueryEscape(t.TempDir()) +
+		"&endpoint=" + url.QueryEscape(srv.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Retain(t.Context(), r, Retention{Records: time.Hour, Rollups: time.Hour, MaxBytes: 1}, time.Now())
+	if err != nil || got != (Retained{}) || requests.Load() != 0 {
+		t.Fatalf("retained %+v, %v, after %d requests; want nothing asked of the bucket", got, err, requests.Load())
 	}
 }
