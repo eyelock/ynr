@@ -109,8 +109,9 @@ spool itself, which needs the full build: it includes DuckDB.
 ynr serve ships to a store, by default a folder on this machine, and optionally also forwards to
 an OTLP/HTTP endpoint. --store "" ships only to the upstream. In the full build it also keeps the
 store's recent records in a hot tier and answers ynr query from it. A folder store keeps records
-7 days and at most 1 GiB, and rollups 13 months. Handles listed in --erase read as (erased)
-everywhere, and are removed from the store at the next compaction.
+7 days and at most 1 GiB, and rollups 13 months; in the full build a day not yet rolled up is
+kept past those limits, though the size cap still applies to the day still open. Handles listed
+in --erase read as (erased) everywhere, and are removed from the store at the next compaction.
 
 --registry-tools names the tools whose telemetry registries ynr learns at startup, each by its
 bare name on the PATH, by running: <tool> telemetry registry --format json. A tool that is

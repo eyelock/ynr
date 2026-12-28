@@ -52,6 +52,8 @@ start one only when the user wants it running, and say how to stop it (Ctrl-C).
 - `query`, `central` and `serve --ui` need the full build. The slim build can only
   ask a full `ynr serve` that is already running.
 - A folder store keeps records 7 days and at most 1 GiB, and removes the oldest.
+  In the full build, a day's traces and metrics outlast both until the day is rolled
+  up (the size cap still applies to the day still open).
   Older questions about runs and cost come from rollups, which keep no labels, so
   `--label` is refused for `runs` and `cost` over more than 7 days.
 - An S3 store's retention is the bucket's lifecycle rules, not ynr.

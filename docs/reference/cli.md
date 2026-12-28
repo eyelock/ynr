@@ -105,7 +105,7 @@ Runs in the foreground until Ctrl-C or `SIGTERM`. With [`--once`](#ynr-serve---o
 | `--max-line` | `4194304` | The longest line accepted, in bytes. Longer lines are skipped and counted. |
 | `--spool-cap` | `1073741824` | The most the spool may hold, in bytes. Over it, the oldest closed and [abandoned](spool.md#what-ynr-serve-does-to-it) files are evicted and counted. |
 | `--hot-window` | `168h` | **full.** How far back the hot tier holds records, for queries. A span is held until it ended that long ago. |
-| `--retain` | `168h` | How long a folder store keeps records. Rollups are kept 13 months. |
+| `--retain` | `168h` | How long a folder store keeps records. A day not yet rolled up is kept longer ([Retention](store.md#retention)). Rollups are kept 13 months. |
 | `--retain-bytes` | `1073741824` | The most a folder store's records may take, in bytes; the oldest go first. `0` is no cap. |
 | `--erase` | none | A file of handles to erase, one on each line. `YNR_ERASE`. |
 | `--ui` | off | **full.** Serves the local dashboard on this address, which must be loopback (`127.0.0.1`, `::1` or `localhost`). `YNR_UI`. |

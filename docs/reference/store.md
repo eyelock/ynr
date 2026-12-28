@@ -158,9 +158,10 @@ apply to the open day. If compaction keeps failing on a day, the folder therefor
 limits: the failure is printed as `compaction: ...`. The slim build writes no rollups and holds
 nothing back.
 
-A reader of a folder store compacts further back than its usual lookback, to its oldest batch or the
-oldest day still to be rolled up, so a `ynr serve` that was stopped for longer than `--retain` rolls
-those days up before retention deletes them.
+`ynr serve`, with `--once` or without, compacts further back than its usual lookback, to the oldest
+batch or the oldest day still to be rolled up in any store it can read and list, so one that was
+stopped for longer than `--retain` rolls those days up before retention deletes them. `ynr central`
+does this for a folder store only.
 
 Retention is measured from when the records were received, by the span of their key: an hour for
 batches and parts, a day for the index and daily rollups, a month for monthly rollups.
