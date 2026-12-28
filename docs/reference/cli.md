@@ -105,7 +105,7 @@ Runs in the foreground until Ctrl-C or `SIGTERM`. With [`--once`](#ynr-serve---o
 | `--max-line` | `4194304` | The longest line accepted, in bytes. Longer lines are skipped and counted. |
 | `--spool-cap` | `1073741824` | The most the spool may hold, in bytes. Over it, the oldest closed and [abandoned](spool.md#what-ynr-serve-does-to-it) files are evicted and counted. |
 | `--hot-window` | `168h` | **full.** How far back the hot tier holds records, for queries. A span is held until it ended that long ago. |
-| `--retain` | `168h` | How long a folder store keeps records. Rollups are kept 13 months. |
+| `--retain` | `168h` | How long a folder store keeps records. A day not yet rolled up is kept longer ([Retention](store.md#retention)). Rollups are kept 13 months. |
 | `--retain-bytes` | `1073741824` | The most a folder store's records may take, in bytes; the oldest go first. `0` is no cap. |
 | `--erase` | none | A file of handles to erase, one on each line. `YNR_ERASE`. |
 | `--ui` | off | **full.** Serves the local dashboard on this address, which must be loopback (`127.0.0.1`, `::1` or `localhost`). `YNR_UI`. |
@@ -174,7 +174,7 @@ ynr central --store <url> [--hot-window 6h] [--socket <path>] [--state <folder>]
 | `--state` | `$XDG_STATE_HOME/ynr/central`, or `~/.local/state/ynr/central` | The folder for the hot tier's database, which only this user can open. A cache: deleting it loses nothing. `YNR_CENTRAL_STATE`. |
 | `--socket` | `central.sock` in `--state` | The Unix socket to answer queries on. When that path is too long for a socket, the default is a name derived from the absolute `--state` under the temporary directory. `YNR_CENTRAL_SOCKET`. |
 | `--poll` | `5s` | How often to poll the store for new batches. |
-| `--compact-lookback` | `24h` | How far back hours are compacted. |
+| `--compact-lookback` | `24h` | How far back hours are compacted. A folder store is compacted further back where a day is still to be rolled up. |
 | `--compact-every` | `5m` | How often compaction runs. |
 | `--erase` | none | A file of handles to erase. `YNR_ERASE`. |
 | `--erase-reach` | `720h` | How far back the sweep reaches when the `--erase` list is new or changed, past `--compact-lookback`. Match the bucket's lifecycle expiry (30 days by default). With a folder store the sweep reaches at least `--retain` too, the longer of the two. `ynr serve` sweeps its `--retain` (7 days by default). |

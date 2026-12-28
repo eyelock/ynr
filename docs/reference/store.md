@@ -151,5 +151,17 @@ date and hour, a well-formed collector id, and `part-` ending `.parquet` or `_ma
 | Rollups | 396 days (13 months) | 396 days with the Terraform defaults |
 | Who applies it | `ynr serve` or `ynr central`, at start and every 10 minutes | S3 |
 
+In the full build, a day's traces and metrics are not deleted until the day has its rollups, whatever
+`--retain` says: the day still open, and any day compaction has not rolled up, are kept. The size cap
+stops at a closed day still to be rolled up rather than delete newer records in its place; it does
+apply to the open day. If compaction keeps failing on a day, the folder therefore grows past both
+limits: the failure is printed as `compaction: ...`. The slim build writes no rollups and holds
+nothing back.
+
+`ynr serve`, with `--once` or without, compacts further back than its usual lookback, to the oldest
+batch or the oldest day still to be rolled up in any store it can read and list, so one that was
+stopped for longer than `--retain` rolls those days up before retention deletes them. `ynr central`
+does this for a folder store only.
+
 Retention is measured from when the records were received, by the span of their key: an hour for
 batches and parts, a day for the index and daily rollups, a month for monthly rollups.

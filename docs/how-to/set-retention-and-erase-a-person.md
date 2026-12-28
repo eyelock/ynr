@@ -24,7 +24,8 @@ ynr serve --retain 72h --retain-bytes 536870912
 
 `--retain` is how long batches, compacted parts and the item index are kept. `--retain-bytes` caps
 their total size; when the store is over it, the oldest hour goes first, whole, so an hour never
-keeps a manifest without its part. `0` removes the size cap. Rollups are always kept for 13 months,
+keeps a manifest without its part. In the full build, a day's traces and metrics outlast both limits
+until the day is rolled up ([Retention](../reference/store.md#retention)). `0` removes the size cap. Rollups are always kept for 13 months,
 and `--retain` does not change that. The same flags exist on `ynr central`, which applies them only
 when its store is a folder.
 
