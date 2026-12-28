@@ -44,6 +44,7 @@ These are not ynr's settings; they are what a tool reads to decide where to writ
 | `YNR_SPOOL` | The writer folder a tool writes to. ynh sets it for a run, and an MCP server such as ynm reads it. |
 | `OTEL_EXPORTER_OTLP_*` | When set explicitly, a tool exports to that collector instead of to the spool. |
 | `OTEL_RESOURCE_ATTRIBUTES` | The standard resource attributes; every tool honours it. |
+| `YNR_RESOURCE_ATTRIBUTES` | The session's resource attributes, for where a vendor does not pass the standard variable on ([ADR-006](../adr/006-sibling-instrumentation-contract.md#the-session-resource-variable)). No tool sets or reads it yet. |
 | `TRACEPARENT`, `TRACESTATE` | The trace a process joins. |
 
 ## The stub vendor reads

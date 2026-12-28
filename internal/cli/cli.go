@@ -1,5 +1,6 @@
 // Package cli is the ynr command line (ADR-001). Every role runs in the foreground until it is
-// stopped (ADR-004); every command that reports takes --format json.
+// stopped, and ynr serve --once until its one pass is done (ADR-004); every command that reports
+// takes --format json.
 package cli
 
 import (
@@ -42,11 +43,13 @@ const usage = `ynr: your named reporting
 Usage:
   ynr version
   ynr info [--spool <root>] [--format text|json]
+  ynr init [--spool <root>]
   ynr doctor [--spool <root>] [--store <url>] [--format text|json]
   ynr serve [--spool <root>] [--store <url>] [--upstream <otlp-http-endpoint>] [--upstream-header name=value]
             [--collector-id <id>] [--collector-instance <id>] [--poll 1s]
             [--max-line <bytes>] [--spool-cap <bytes>] [--hot-window 168h] [--retain 168h] [--retain-bytes <bytes>]
             [--erase <file>] [--ui 127.0.0.1:4319] [--registry-tools ynh,ynf,ynm] [--debug]
+  ynr serve --once [ynr serve's flags, but not --ui]
   ynr central --store <url> [--hot-window 6h] [--socket <path>] [--state <folder>] [--poll 5s]
             [--compact-lookback 24h] [--compact-every 5m] [--erase <file>] [--erase-reach 720h]
             [--retain 168h] [--retain-bytes <bytes>]
@@ -95,6 +98,9 @@ test are found by bare name on the PATH.
 ynr tail follows what tools write to the spool as it is written, until Ctrl-C. It only watches:
 ynr serve still ships everything.
 
+ynr init creates the spool's folders, as ynr serve does, so that tools record without a
+ynr serve. It is safe to run again.
+
 ynr telemetry registry prints the names ynr itself writes, as every YN tool prints its own.
 
 ynr query with no name lists the named queries. With no server to ask, it reads the store and the
@@ -103,8 +109,12 @@ spool itself, which needs the full build: it includes DuckDB.
 ynr serve ships to a store, by default a folder on this machine, and optionally also forwards to
 an OTLP/HTTP endpoint. --store "" ships only to the upstream. In the full build it also keeps the
 store's recent records in a hot tier and answers ynr query from it. A folder store keeps records
-7 days and at most 1 GiB, and rollups 13 months. Handles listed in --erase read as (erased)
-everywhere, and are removed from the store at the next compaction.
+7 days and at most 1 GiB, and rollups 13 months; in the full build a day not yet rolled up is
+kept past those limits, though the size cap still applies to the day still open. ynr deletes
+nothing from an S3 store for retention, which is the bucket's lifecycle rules. Handles listed
+in --erase read as (erased) everywhere, and are removed from the store at the next compaction,
+as far back as --retain (or --hot-window, if longer) reaches, on any store: on S3, set one of
+them at least as long as the bucket's lifecycle expiry.
 
 --registry-tools names the tools whose telemetry registries ynr learns at startup, each by its
 bare name on the PATH, by running: <tool> telemetry registry --format json. A tool that is
@@ -141,6 +151,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return ExitOK
 	case "info":
 		return info(args[1:], stdout, stderr)
+	case "init":
+		return initCmd(args[1:], stdout, stderr)
 	case "serve":
 		return serve(ctx, args[1:], stderr)
 	case "central":
@@ -223,6 +235,28 @@ func defaultStore() string {
 		base = filepath.Join(home, ".local", "share")
 	}
 	return store.FolderURL(filepath.Join(base, "ynr", "store"))
+}
+
+// initCmd creates the spool, so that tools record with no ynr serve (ADR-004).
+func initCmd(args []string, stdout, stderr io.Writer) int {
+	fs := flags("init", stderr)
+	root := fs.String("spool", defaultRoot(), "spool root (YNR_SPOOL_ROOT)")
+	if err := fs.Parse(args); err != nil {
+		return ExitUsage
+	}
+	if !noArgs(fs, stderr) {
+		return ExitUsage
+	}
+	if *root == "" {
+		_, _ = fmt.Fprintln(stderr, "ynr: no spool root: set --spool or YNR_SPOOL_ROOT")
+		return ExitConfig
+	}
+	if err := spool.Init(*root); err != nil {
+		_, _ = fmt.Fprintf(stderr, "ynr: creating the spool: %v\n", err)
+		return ExitAdapter
+	}
+	_, _ = fmt.Fprintf(stdout, "spool ready at %s\n", *root)
+	return ExitOK
 }
 
 // infoReport is ynr info's JSON (ADR-004).
@@ -322,17 +356,22 @@ func serve(ctx context.Context, args []string, stderr io.Writer) int {
 	maxLine := fs.Int("max-line", spool.DefaultMaxLine, "longest line accepted, in bytes")
 	debug := fs.Bool("debug", false, "also print a summary of what is shipped")
 	hotWindow := fs.Duration("hot-window", 7*24*time.Hour, "how far back the hot tier holds records, for queries (full build only)")
-	spoolCap := fs.Int64("spool-cap", 1<<30, "the most the spool may hold, in bytes; over it the oldest closed files are evicted and counted")
-	retain := fs.Duration("retain", store.LaptopRetention.Records, "how long a folder store keeps records; rollups are kept 13 months")
-	retainBytes := fs.Int64("retain-bytes", store.LaptopRetention.MaxBytes, "the most a folder store's records may take, in bytes; the oldest go first (0: no cap)")
+	spoolCap := fs.Int64("spool-cap", 1<<30, "the most the spool may hold, in bytes; over it the oldest closed and abandoned files are evicted and counted")
+	retain := fs.Duration("retain", store.LaptopRetention.Records, "how long a folder store keeps records; rollups are kept 13 months; a bucket's lifecycle rules do this on S3")
+	retainBytes := fs.Int64("retain-bytes", store.LaptopRetention.MaxBytes, "the most a folder store's records may take, in bytes; the oldest go first (0: no cap); not applied to S3")
 	erase := fs.String("erase", env("YNR_ERASE", ""), "a file of handles to erase, one per line (YNR_ERASE)")
 	ui := fs.String("ui", env("YNR_UI", ""), "serve the local dashboard on this loopback address, such as 127.0.0.1:4319 (full build only) (YNR_UI)")
 	registryTools := fs.String("registry-tools", env("YNR_REGISTRY_TOOLS", ""), "tools whose telemetry registries to learn at startup, by bare name on the PATH, comma separated, such as ynh,ynf,ynm (YNR_REGISTRY_TOOLS)")
+	once := fs.Bool("once", false, "ship everything in the spool, apply the spool cap and the store's compaction and retention once, then exit")
 	if err := fs.Parse(args); err != nil {
 		return ExitUsage
 	}
 	if !noArgs(fs, stderr) {
 		return ExitUsage
+	}
+	if *once && *ui != "" {
+		_, _ = fmt.Fprintln(stderr, "ynr: --once exits, so it serves no dashboard: leave out --ui and YNR_UI")
+		return ExitConfig
 	}
 	if *ui != "" && ynr.Build != "full" {
 		_, _ = fmt.Fprintf(stderr, "ynr: this %s build has no dashboard; --ui needs the full build\n", ynr.Build)
@@ -402,10 +441,13 @@ func serve(ctx context.Context, args []string, stderr io.Writer) int {
 		}
 		_, _ = fmt.Fprintf(stderr, "ynr: dashboard at http://%s/\n", uiLn.Addr())
 	}
-	stopHot := startHot(ctx, *root, *storeURL, *hotWindow, *retain, *poll, uiLn, stderr)
-	defer stopHot()
-	stopRetain := startRetention(ctx, *storeURL, store.Retention{Records: *retain, Rollups: store.LaptopRetention.Rollups, MaxBytes: *retainBytes}, stderr)
-	defer stopRetain()
+	retention := store.Retention{Records: *retain, Rollups: store.LaptopRetention.Rollups, MaxBytes: *retainBytes, HoldUnrolled: ynr.Build == "full"}
+	if !*once {
+		stopHot := startHot(ctx, *root, *storeURL, *hotWindow, *retain, *poll, uiLn, stderr)
+		defer stopHot()
+		stopRetain := startRetention(ctx, *storeURL, retention, stderr)
+		defer stopRetain()
+	}
 	settings := collector.Settings{
 		SpoolRoot:     *root,
 		PollInterval:  *poll,
@@ -423,6 +465,9 @@ func serve(ctx context.Context, args []string, stderr io.Writer) int {
 			_, _ = fmt.Fprintf(stderr, "ynr: %v\n", err)
 			return ExitConfig
 		}
+	}
+	if *once {
+		return serveOnce(ctx, settings, serveCompaction(*hotWindow, *retain), retention, stderr)
 	}
 	err = collector.Run(ctx, settings)
 	if err != nil && ctx.Err() == nil {

@@ -355,6 +355,19 @@ func TestMetricPointsDedupe(t *testing.T) {
 	}
 }
 
+// A line that is not a request costs only itself, even first in its batch: DuckDB's auto-detection
+// took such a line as the file's shape and lost the records after it.
+func TestALineThatIsNotARequestIsSkipped(t *testing.T) {
+	for _, bad := range []string{`3`, `[1,2]`, `not json`} {
+		r := openStore(t)
+		run1 := runSpan(traceA, "1111111111111111", "github.com/eyelock/ynr#lint", "converged", "m", 1, now.Add(-time.Hour))
+		ship(t, r, store.Traces, now.Add(-30*time.Minute), "local.a", []byte(bad), traceLine(t, run1))
+		if res := run(t, r, "recent", Params{}); len(res.Rows) != 1 {
+			t.Errorf("after %s: recent = %v", bad, rows(res))
+		}
+	}
+}
+
 func TestRecentAndItems(t *testing.T) {
 	r := openStore(t)
 	run1 := runSpan(traceA, "1111111111111111", "github.com/eyelock/ynr#lint", "converged", "m", 1, now.Add(-2*time.Hour))

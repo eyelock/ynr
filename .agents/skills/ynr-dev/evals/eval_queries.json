@@ -1,0 +1,10 @@
+[
+  { "query": "I want to fix a bug in ynr, where do I start?", "should_trigger": true },
+  { "query": "which checks do I need to pass before opening a pull request on the ynr repo?", "should_trigger": true },
+  { "query": "where in the ynr codebase is the spool reader?", "should_trigger": true },
+  { "query": "change the ynr dashboard templates and regenerate the Go code", "should_trigger": true },
+  { "query": "how do I start ynr serve and see the dashboard?", "should_trigger": false },
+  { "query": "ynr query shows no runs from today, what's wrong with my setup?", "should_trigger": false },
+  { "query": "send Claude Code's telemetry to ynr on my machine", "should_trigger": false },
+  { "query": "run the tests in my React project and fix whatever fails", "should_trigger": false }
+]

@@ -26,11 +26,27 @@ It is the only contract between a tool and ynr.
   which covers the host crashing too; each flush is bounded in time (2 seconds, default) and
   abandoned past it, so a slow network filesystem never blocks the tool (NFR-1).
 - Each writer caps its own files (64 MB, default). Over the cap it drops new records and counts
-  them, and never fails (NFR-1).
+  them, and never fails (NFR-1); in a folder under the limit below, it removes its own oldest
+  closed file instead. (Amended 2026-12-24.)
+- **The writers keep the spool within a limit with no reader running.** In `local/` and
+  `factory/`, never in `runs/` or `services/`, each service's files are kept within 256 MiB and
+  50,000 files, plus up to an hour's writing: at most once an hour, after a write or on close, a
+  writer removes its service's oldest closed files, and open ones not written to for 7 days, down
+  to nine tenths of both. Open files younger than that count towards the limit but cannot be
+  removed, so many killed processes can pass it for a while, and so can a disk too slow for a
+  pass's time limits. Every removal is recorded in `.<service>.trim` before it is made. A writer
+  whose file was removed while it was quiet writes the line again into a new one. The rules are
+  in the [spool reference](../reference/spool.md#the-folder-limit). (Added 2026-12-24.)
 - `ynr serve` also caps the spool as a whole (1 GB on a laptop, default, and configurable for a
   job). If the object store is unreachable for long enough to reach the cap, it evicts the oldest
   closed files first, counting what it drops (`ynr.spool.evicted`), so an outage can never grow
   the spool without limit.
+- A writer that is killed never renames its file. In `local/` and `factory/`, `ynr serve` counts
+  an open file not written to for 7 days as closed: it deletes it once everything in it is
+  committed, and can evict it. A partial last line counts as malformed, as in a closed file. The
+  open file of a standing relay that holds its lock is left alone. `runs/` and `services/` keep
+  their open files. It is 7 days because an exporter goes on writing to a deleted file and loses
+  those records uncounted. (Amended 2026-12-24.)
 - **The spool exporter is shared and generic.** The Go and JavaScript SDKs do not ship an OTLP
   file exporter, and writing the spool correctly is subtle, so it is written once, beside the
   receiver that reads it: a Go module (`github.com/eyelock/ynr/spoolexporter`, released with tags
@@ -52,8 +68,8 @@ files up to their last complete line, under the hostile-input rules in ADR-003. 
 reads to the object store as compressed batches (ADR-005), each named by the spool file and byte
 range it came from, and advances its recorded position in a file only once the batch holding those
 lines has been committed to the store. Shipping is therefore at least once, and duplicates are
-removed downstream (ADR-005). It deletes a closed file only when everything in it is committed, so
-a crash between reading and shipping loses nothing. Whether the spool outlives the job is the
+removed downstream (ADR-005). It deletes a closed file (or an abandoned one, above) only when everything
+in it is committed, so a crash between reading and shipping loses nothing. Whether the spool outlives the job is the
 runner's choice: a persistent volume keeps it for the next `ynr serve`; an ephemeral one is swept
 into ynf's run capture (below).
 
@@ -75,15 +91,21 @@ defaulting on a laptop to `local-<host>`), the job within its pool (`--collector
 `YNR_COLLECTOR_INSTANCE`) the object store it ships to (`--store`, `YNR_STORE`, defaulting on a
 laptop to the folder `$XDG_DATA_HOME/ynr/store`), and an optional OTLP endpoint it also forwards to
 (`--upstream`, `YNR_UPSTREAM`). With a store, the store is what commits the spool, and the upstream
-is a best-effort copy that never holds the spool back; without one, the upstream commits it.
+is a best-effort copy that never holds the spool back; without one, the upstream commits it. (`ynr
+serve --once` sends that copy line by line, so a slow upstream does slow its pass; it stops sending at
+the first line the upstream cannot take.)
 
 **Detection decides where to write; configuration decides what runs** (NFR-11). No tool starts
-`ynr` because it found it. On a laptop, the person runs `ynr serve`, which creates the spool on
-first start.
+`ynr` because it found it. On a laptop, the spool is made by `ynr serve` on first start, or without
+one by `ynr init`, or where ynr is not installed by `mkdir -p -m 700 "${XDG_STATE_HOME:-$HOME/.local/state}/ynr/spool/local"` (the mode keeps other accounts out).
+(Amended 2026-12-26: recording without a `ynr serve` is supported, so `ynr doctor` looks for
+`local/`, and warns about a missing serve only if one ran in the last 7 days.)
 
 **`ynr` is a command, not a service.** Every role runs in the foreground: it logs to stderr, runs
 until it is stopped (Ctrl-C or `SIGTERM`, after a bounded flush), and exits. ynr never daemonises
-itself and ships no service installer. Keeping it running, under launchd, systemd, a container or
+itself and ships no service installer. (Amended 2026-12-24: `ynr serve --once` ships what the spool
+holds, applies the spool cap, passes over its store once and exits, for a machine that keeps no
+`ynr serve` running.) Keeping it running, under launchd, systemd, a container or
 a terminal, is the choice of whoever starts it. Elsewhere, configuration starts it:
 
 | What | Started when | Configured in |
@@ -315,3 +337,5 @@ turns nothing on.
 - 2026-11-09: `ynh.session.id` and the relay's stamp reach vendor metrics, under the one named
   exception to ADR-006 rule 8 (one value per launch, dropped or rolled up by ynr before rollups;
   ynw-j4a7, option B; ynw-8w20). Layers 2 and 3 say so.
+- 2026-12-24: the writers keep `local/` and `factory/` within a limit for each service, with no
+  reader running ([ynr #232](https://github.com/eyelock/ynr/issues/232)).

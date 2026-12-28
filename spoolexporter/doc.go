@@ -29,8 +29,9 @@
 //   - A file is rotated, renamed from .open.jsonl to .jsonl, once the next
 //     line would take it past MaxFileBytes (8 MiB by default), and on Close.
 //   - The writer's files on disk are capped at MaxBytes (64 MiB by default).
-//     Over the cap, new records are dropped and counted; nothing fails. A
-//     closed file the reader has removed no longer counts.
+//     Over the cap, new records are dropped and counted, except in a trimmed
+//     folder (see "The folder limit"); nothing fails. A closed file the reader
+//     has removed no longer counts.
 //   - An export request larger than MaxLineBytes (4 MiB by default) is
 //     dropped and counted.
 //   - A line is written with one write call, so a batch already written
@@ -40,9 +41,35 @@
 //   - Sync flushes the open file to disk, bounded by SyncTimeout (2 seconds
 //     by default): past it the flush is abandoned, so a slow network
 //     filesystem never blocks the caller.
+//   - A line written into a file that has since been removed is written again
+//     into the next one.
 //   - Every error is swallowed and counted (see Stats). The exporters never
 //     return one, so a failing spool cannot reach the program's output or
 //     its exit code.
+//
+// # The folder limit
+//
+// With no reader running, nothing else cleans a spool up, so on Unix each
+// Writer keeps its own service's files within 256 MiB and 50,000 files
+// (DefaultMaxFolderBytes, DefaultMaxFolderFiles). Only a folder named local or
+// factory, not inside runs or services, is trimmed, and only regular files with
+// one link, owned by this user, named <service>-<id>-<seq> with id a UUID, a
+// ULID, all digits, or 16 or more hex digits.
+//
+// A pass runs after a write or on Close, at most once an hour for a service: the
+// time of the empty file .<service>.trim-at says when the last one started. Over
+// either limit, it removes the oldest closed files, and open ones not written to
+// for 7 days, down to nine tenths of both. Listing stops after 300 ms and
+// removing after 200 ms; a pass that removed something and is still over lets
+// the next process go on (one Writer runs at most one pass an hour). Younger open files count towards the total but are
+// never removed by a pass.
+//
+// In such a folder a Writer at its own MaxBytes also removes its oldest closed
+// file rather than dropping new records.
+//
+// Every removal is recorded, before it is made, as a line of .<service>.trim:
+// {"pass","at","files","bytes","through"}. A pass that removed fewer than it
+// recorded adds a second line with the same pass and the true values.
 //
 // # Use
 //

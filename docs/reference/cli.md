@@ -24,6 +24,7 @@ only in the full build; the slim build refuses it with a message that says so. A
 |---|---|---|
 | `ynr version` | both | Prints the version and the build: `v0.2.2 (full)`. |
 | `ynr info` | both | Prints the version, the build, the capabilities version, the spool root, and whether a `ynr serve` holds the spool. |
+| `ynr init` | both | Creates the spool's folders, and exits. |
 | `ynr doctor` | both | Checks this machine's setup. Only reads. |
 | `ynr serve` | both; some flags full | Reads the spool, stamps, ships to a store. |
 | `ynr central` | full | Reads a shared store; hot tier, compaction, queries, dashboard behind sign-in. |
@@ -55,6 +56,15 @@ details may be on behind it. A relay ynr starts for a run or a launch has the to
 `capabilities`. A standing relay may have been started by an older ynr, so read `relay.capabilities`
 for one: a relay older than 0.2.0 reports none.
 
+### ynr init
+
+```
+ynr init [--spool <root>]
+```
+
+Creates the folders `ynr serve` creates, so that tools record with no `ynr serve`, and exits. It is
+safe to run again. `--spool` is as for `info`.
+
 ### ynr doctor
 
 ```
@@ -67,8 +77,8 @@ ynr doctor [--spool <root>] [--store <url>] [--format text|json]
 | `--store` | `file://$XDG_DATA_HOME/ynr/store`, or `file://~/.local/share/ynr/store` | The store `ynr serve` ships to. `YNR_STORE`. |
 | `--format` | `text` | `text` or `json`: `version`, `build` and `checks`, each with `name`, `status` and `detail`. |
 
-Checks, in order: `otlp`, `path`, `spool`, `serve`, `relay`, `vendor`, `backlog`, `store`, `queries`. Each is
-`ok`, `warn` or `fail`. Exit 1 if any is not `ok`.
+Checks, in order: `otlp`, `path`, `spool`, `serve`, `relay`, `vendor`, `backlog`, `store`, `queries`, then one
+`limit` for each service with files or removals in the spool. Each is `ok`, `warn` or `fail`. Exit 1 if any is not `ok`.
 
 ### ynr serve
 
@@ -78,9 +88,10 @@ ynr serve [--spool <root>] [--store <url>] [--upstream <otlp-http-endpoint>] [--
           [--max-line <bytes>] [--spool-cap <bytes>] [--hot-window 168h] [--retain 168h]
           [--retain-bytes <bytes>] [--erase <file>] [--ui 127.0.0.1:4319]
           [--registry-tools ynh,ynf,ynm] [--debug]
+ynr serve --once [the flags above, but not --ui]
 ```
 
-Runs in the foreground until Ctrl-C or `SIGTERM`.
+Runs in the foreground until Ctrl-C or `SIGTERM`. With [`--once`](#ynr-serve---once) it exits on its own.
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -92,14 +103,15 @@ Runs in the foreground until Ctrl-C or `SIGTERM`.
 | `--collector-instance` | none | The job within the pool, recorded as data. `YNR_COLLECTOR_INSTANCE`. |
 | `--poll` | `1s` | How often to read the spool. |
 | `--max-line` | `4194304` | The longest line accepted, in bytes. Longer lines are skipped and counted. |
-| `--spool-cap` | `1073741824` | The most the spool may hold, in bytes. Over it, the oldest closed files are evicted and counted. |
+| `--spool-cap` | `1073741824` | The most the spool may hold, in bytes. Over it, the oldest closed and [abandoned](spool.md#what-ynr-serve-does-to-it) files are evicted and counted. |
 | `--hot-window` | `168h` | **full.** How far back the hot tier holds records, for queries. A span is held until it ended that long ago. |
-| `--retain` | `168h` | How long a folder store keeps records. Rollups are kept 13 months. |
-| `--retain-bytes` | `1073741824` | The most a folder store's records may take, in bytes; the oldest go first. `0` is no cap. |
+| `--retain` | `168h` | How long a folder store keeps records. A day not yet rolled up is kept longer ([Retention](store.md#retention)). Rollups are kept 13 months. Records are deleted this way only when `--store` is a folder; a bucket's lifecycle rules do that on S3. On any store it also sets how far back an `--erase` sweep reaches, or `--hot-window` does if longer, so on S3 keep one of them at least as long as the bucket's lifecycle expiry. |
+| `--retain-bytes` | `1073741824` | The most a folder store's records may take, in bytes; the oldest go first. `0` is no cap. Applies only to a folder store. |
 | `--erase` | none | A file of handles to erase, one on each line. `YNR_ERASE`. |
 | `--ui` | off | **full.** Serves the local dashboard on this address, which must be loopback (`127.0.0.1`, `::1` or `localhost`). `YNR_UI`. |
 | `--registry-tools` | none | Tools whose telemetry registries to learn at startup, comma separated, each run by bare name on `PATH` as `<tool> telemetry registry --format json`. A tool that is missing or fails is logged and skipped. `YNR_REGISTRY_TOOLS`. |
 | `--debug` | off | Also prints a summary of what is shipped, and the embedded Collector's info-level log lines (`ynr: collector info: ...`), which are otherwise left out: only its warnings and errors show. |
+| `--once` | off | Does one pass and exits: see [`ynr serve --once`](#ynr-serve---once). |
 
 With `--upstream`, serve also reads these standard variables for the upstream exporter: `OTEL_EXPORTER_OTLP_HEADERS`
 (comma-separated `name=value`, values percent-encoded), `OTEL_EXPORTER_OTLP_COMPRESSION` (`gzip`, the default, or `none`),
@@ -111,6 +123,36 @@ At least one of `--store` and `--upstream` is needed. In the full build `ynr ser
 hot tier, compacts, and answers `ynr query` on a
 Unix socket: `serve.sock` in the spool's `.ynr` folder, or under the temporary directory when that
 path is too long for a socket. `ynr query` and `ynr doctor` derive the same path from the spool root.
+
+#### ynr serve --once
+
+For a machine that runs no `ynr serve`. It takes the spool's lock, so it is refused while a `ynr serve`
+holds the spool, and then:
+
+1. Ships every complete line in the spool, whatever its age, and deletes the closed and [abandoned](spool.md#what-ynr-serve-does-to-it)
+   files it shipped.
+2. Applies `--spool-cap`, even when shipping failed.
+3. With a store: compacts it once (**full**), back to its oldest batch or the oldest day still to be
+   rolled up, then applies `--retain` and `--retain-bytes` once to a folder store. If compaction fails,
+   nothing is deleted from the store.
+
+With a store and `--upstream`, the pass also sends each line to the upstream and waits for the answer
+before the next, so a large backlog arrives whole, and a slow upstream makes the run slower. The first
+line the upstream cannot take, after a few seconds of retries (or 30 seconds with no answer), is the
+last one tried: the rest of the pass goes to the store only, stderr warns how many lines were not sent
+upstream, and they are not sent again. A line the upstream refuses outright (most 4xx answers) is
+counted in that warning and the pass carries on. The exit code does not cover the upstream copy.
+
+It runs no hot tier, dashboard or Unix socket, and `--ui` is refused. It prints this line on stderr:
+
+```
+ynr: once: read 12 lines, deleted 3 shipped files, evicted 0 unshipped files (0 bytes)
+```
+
+It exits 0 when everything was shipped (to the store, or to the upstream if there is no store), and 20 when something was not (the spool keeps it, up to the cap), when
+it was interrupted, when another `ynr serve` holds the spool, or when compaction or retention failed.
+An hour is compacted only once it has been closed for 10 minutes, so what one run ships is compacted by a
+later one. A run can take minutes when there is a large backlog.
 
 ### ynr central
 
@@ -132,10 +174,10 @@ ynr central --store <url> [--hot-window 6h] [--socket <path>] [--state <folder>]
 | `--state` | `$XDG_STATE_HOME/ynr/central`, or `~/.local/state/ynr/central` | The folder for the hot tier's database, which only this user can open. A cache: deleting it loses nothing. `YNR_CENTRAL_STATE`. |
 | `--socket` | `central.sock` in `--state` | The Unix socket to answer queries on. When that path is too long for a socket, the default is a name derived from the absolute `--state` under the temporary directory. `YNR_CENTRAL_SOCKET`. |
 | `--poll` | `5s` | How often to poll the store for new batches. |
-| `--compact-lookback` | `24h` | How far back hours are compacted. |
+| `--compact-lookback` | `24h` | How far back hours are compacted. A folder store is compacted further back where a day is still to be rolled up. |
 | `--compact-every` | `5m` | How often compaction runs. |
 | `--erase` | none | A file of handles to erase. `YNR_ERASE`. |
-| `--erase-reach` | `720h` | How far back the sweep reaches when the `--erase` list is new or changed, past `--compact-lookback`. Match the bucket's lifecycle expiry (30 days by default). With a folder store the sweep reaches at least `--retain` too, the longer of the two. `ynr serve` sweeps its `--retain` (7 days by default). |
+| `--erase-reach` | `720h` | How far back the sweep reaches when the `--erase` list is new or changed, past `--compact-lookback`. Match the bucket's lifecycle expiry (30 days by default). With a folder store the sweep reaches at least `--retain` too, the longer of the two. `ynr serve` sweeps its `--retain` (7 days by default), or `--hot-window` if longer. |
 | `--ui` | off | Serves the dashboard behind sign-in on this address, such as `0.0.0.0:4320`. Refused unless sign-in is configured. `YNR_UI`. |
 | `--oidc-issuer` | none | The OpenID Connect issuer URL. `YNR_OIDC_ISSUER`. |
 | `--oidc-client-id` | none | The client id registered with the issuer. `YNR_OIDC_CLIENT_ID`. |

@@ -30,7 +30,9 @@ once, at start: another collector only when the operator set `OTEL_EXPORTER_OTLP
 otherwise ynr's spool if one is named or the laptop default exists, otherwise the SDK's no-op
 providers. With no spool, nothing is written and nothing fails. The spool exporter swallows and
 counts every error, so a failing spool cannot reach the tool's output or its exit code, and a writer
-caps its own files and drops new records, counted, rather than fill a disk.
+caps its own files rather than fill a disk. In `local/` and `factory/` the writers also keep each
+tool's files [within a limit](../reference/spool.md#the-folder-limit) with nothing else running,
+removing the oldest and counting what they remove.
 
 Because detection only decides *where* to write, and configuration decides *what runs*, finding
 `ynr` on the `PATH` never starts it. A `ynr serve` is something a person, or a configuration they

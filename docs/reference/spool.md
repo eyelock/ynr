@@ -9,6 +9,9 @@ The spool root is, in order: `--spool`, `YNR_SPOOL_ROOT`, `$XDG_STATE_HOME/ynr/s
 `~/.local/state/ynr/spool`. A tool writes into one writer folder under it, named by `YNR_SPOOL`, or by
 default `<root>/local`.
 
+`ynr serve` creates the spool's folders, and so does `ynr init [--spool <root>]`, which then exits.
+Without ynr, `mkdir -p -m 700 "${XDG_STATE_HOME:-$HOME/.local/state}/ynr/spool/local"` is enough.
+
 ## Layout
 
 ```text
@@ -50,6 +53,9 @@ Each process writes its own files in its writer folder, so there is no locking:
 <service>-<instance id>-<seq>.jsonl         a closed file
 ```
 
+The writers keep their own record of what they removed in the same folder, `.<service>.trim` and
+`.<service>.trim-at` ([The folder limit](#the-folder-limit)); the reader skips both.
+
 `ynr relay` names its files `ynr-relay-<pid>-<seq>`. A standing relay (on a fixed port) also keeps
 `.ynr-relay.lock` in its folder, holding its pid, start time, endpoint and capabilities, and `.ynr-relay-attrs.json`, naming the vendor attributes it received that are not on the pinned list, with counts and no values; the reader skips both.
 
@@ -68,7 +74,8 @@ package.
 |---|---|
 | A file is rotated, renamed from `.open.jsonl` to `.jsonl`, when the next line would pass | 8 MiB |
 | A line is larger than this and is dropped and counted | 4 MiB |
-| A writer's files on disk are capped at; over it, new records are dropped and counted | 64 MiB |
+| A writer's files on disk are capped at; over it, new records are dropped and counted, or, in a folder under [the folder limit](#the-folder-limit), its oldest closed file is removed | 64 MiB |
+| One service's files in `local/` or `factory/` are kept within ([The folder limit](#the-folder-limit)) | 256 MiB and 50,000 files |
 | A flush to disk is abandoned after | 2 seconds |
 
 A line is written with one write call, so a batch already written survives the process being killed.
@@ -78,8 +85,52 @@ It still fails a complete line that does not parse, and reports only that: the l
 JSON that is not an OTLP export request. One possible cause is a batch that went out in several
 writes; another is a writer that carried on past a torn one. A batch split into several writes and killed between
 them leaves a partial last line too, so the run cannot tell it from a torn single write.
-Files are created exclusively and never through a link planted at their name. Every error is swallowed
-and counted, and an exporter never returns one.
+Files are created exclusively and never through a link planted at their name. A line written into a
+file that has since been removed is written again into the next one. Every error is swallowed and
+counted, and an exporter never returns one.
+
+## The folder limit
+
+With no `ynr serve` or other reader running, nothing else cleans the spool up, so each writer keeps its
+own service's files within a limit: **256 MiB and 50,000 files for each service in each folder**, plus
+up to an hour's writing. With ynh, ynf, ynm and a standing relay writing into `local/`, that is 1 GiB,
+and ynf's `factory/` adds 256 MiB when it is used.
+
+| Rule | Value |
+|---|---|
+| Where | only a writer folder named `local` or `factory` whose parent is not `runs` or `services`; no other folder, a run's `/run/ynr/spool` in a container included |
+| Which files | regular files with one link, owned by this user, named `<service>-<id>-<seq>` with the writer's own service, where `<id>` is a UUID, a ULID, all digits, or 16 or more hex digits. A file with another id, which `OTEL_RESOURCE_ATTRIBUTES` can set, is left alone |
+| When | after a write or on close, at most once an hour for a service, and once an hour in any one process; the modification time of the empty file `.<service>.trim-at` says when the last pass started. There is no timer and no lock |
+| What | over either limit, the oldest by modification time are removed, down to 90% of both: closed files, and open ones not written to for 7 days. Younger open files count towards the total but are not removed |
+| Time | listing stops after 300 ms and removing after 200 ms. A listing cut short goes on only if what it has seen is already over the limit. A pass that removed something and is still over sets the time back an hour, so the next process goes on |
+| A writer's own cap | a writer at its 64 MiB cap removes its own oldest closed file, instead of dropping new records |
+| Platform | Unix only: without a file's owner and link count, nothing is removed |
+
+So the limit can be passed for a while: by many killed processes, whose open files count but cannot be
+removed until they are 7 days old, and on a very slow disk, where a pass runs out of time. Only one
+command an hour pays for a pass (about 0.1 to 0.5 s at its end), or a few in a row while catching up.
+
+### What was removed
+
+Before removing anything, a pass appends a line to `.<service>.trim`; if it cannot, it removes nothing.
+
+```json
+{"pass":"9f1c0a7b2d4e6f80","at":"2026-12-24T09:00:00.5Z","files":120,"bytes":1572864,"through":"2026-12-20T17:04:11.25Z"}
+```
+
+`through` is the modification time of the newest file removed. A pass that removed fewer than it
+recorded appends a second line with the same `pass` and the true values (with no `through` when it
+removed none). **A reader takes the last line of each `pass`, adds up `files` and `bytes`, and takes
+the latest `through`.** A killed pass therefore over-reports and never hides a loss, and two passes at
+once add up. The count can include records `ynr serve` had already shipped from a file still open.
+`ynr serve`'s own removals are not written here.
+
+`ynr doctor` shows, for each service, its files and bytes and what was removed and up to when, and
+warns about a service over the limit. `ynr query` says when its window starts before a `through`
+([Named queries](named-queries.md#json-answers)). Both read ynf's `manifests/.ynf.trim` too.
+
+A pass renames a file to `.<service>.trim-rm-<id>` for the instant it takes to remove it, so two passes
+never count one removal twice; the next listing removes one a killed pass left behind.
 
 ## What `ynr serve` does to it
 
@@ -89,11 +140,15 @@ and counted, and an exporter never returns one.
 | Reads open files up to | their last complete line |
 | Longest line | `--max-line`, 4 MiB; a longer or malformed line is skipped and counted |
 | A run folder's budget | the manifest's `run_quota_bytes`, else 64 MiB; once that many bytes have been read from a run's folder (since `ynr serve` started), it reads no more of it, leaves its files where they are, counts it in `over_budget` in its log, and stamps `ynr.provenance.warning=over-budget` on the records of the file it was reading when it stopped; other folders are unaffected |
-| Whole spool cap | `--spool-cap`, 1 GiB; over it, the oldest closed files are evicted first and logged as a warning (`ynr.spool.evicted`), not emitted as a metric |
-| Deletes a closed file | only when everything in it is committed to the store (or to the upstream, if there is no store) |
+| Whole spool cap | `--spool-cap`, 1 GiB; over it, the oldest closed and abandoned files are evicted first and logged as a warning (`ynr.spool.evicted`), not emitted as a metric |
+| Abandoned file | an open file in `local/` or `factory/` not written to for 7 days, its writer taken to have been killed. It counts as closed. The open file of a standing relay that holds `.ynr-relay.lock` is not abandoned. Open files in `runs/` and `services/` never are |
+| Deletes a closed or abandoned file | only when everything in it is committed to the store (or to the upstream, if there is no store). A partial last line is counted as malformed |
 | Poll | `--poll`, 1 second |
 
 A file the rules refuse is ignored and counted, never read, shipped or deleted.
+
+With no `ynr serve` running, [`ynr serve --once`](cli.md#ynr-serve---once) ships the spool, applies the
+cap and exits. Nothing runs it for you.
 
 ## Choosing where to write
 

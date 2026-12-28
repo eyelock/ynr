@@ -53,19 +53,57 @@ so there a new line appears within 15 seconds.
 - `--store` reads that store only. If the spool cannot be read, `ynr query` warns and answers from
   the store.
 
-Reading the spool takes longer than reading the store: the lines are read and then parsed on each
-query. Measured on
-2026-12-23 on a spool of 337 MB (18,000 files, about 70 MB a day), a day's window took 3 to 14
-seconds, on a busy machine: over the 2 seconds aimed for. Reading and stamping the lines took under
-a second; most of the rest is DuckDB parsing about 70 MB of JSON again on every query, which only a
-cache beside the spool would avoid.
+## How long a query takes
+
+`sessions` reads six days before its window, so a day's window reads a week of records. Measured on
+2026-12-24 with the full build, on an 8-core macOS laptop with other work running (load 4 to 10).
+
+From a spool nothing had shipped for some days, of 25,700 files and 660 MB, beside a store of 0.5 MB:
+
+| Query | Reading the spool | Listing the store | SQL | Total |
+|---|---|---|---|---|
+| `sessions`, 1 day | 2.8 to 4.3 s | under 0.01 s | 1.6 s | 4.3 to 6 s |
+| `sessions`, 7 days | 3.2 to 4.2 s | 0.02 s | 1.8 to 2 s | 5 to 6 s |
+| `session <id>` | 1.1 s | under 0.01 s | 0.24 s | 1.4 s |
+
+The first read of a spool that is not in the file cache has taken 9 s.
+
+From a store alone (`--store`), holding what `ynr serve` shipped from a copy of that spool:
+
+| Query | Store | Listing the store | SQL | Total |
+|---|---|---|---|---|
+| `sessions`, 1 day | 6,900 batches, 28 MB | 0.03 to 0.07 s | 1.6 to 1.8 s | 1.7 to 1.8 s |
+| `sessions`, 7 days | 6,900 batches, 28 MB | 0.03 s | 1.6 to 1.7 s | 1.7 s |
+| `session <id>` | 68,700 batches, 283 MB | 0.5 s | 8.4 to 9.7 s | 9 to 10 s |
+
+That 28 MB store is one batch in ten of the 283 MB one. On the whole of the larger store `sessions`
+did not finish when these were measured: DuckDB filled its temporary space and stopped with an out of
+memory error. The cause was the metric view, which DuckDB held in memory whole
+([ynr #264](https://github.com/eyelock/ynr/issues/264)). On 2026-12-28, on a 16 GB laptop, over a
+generated store of 68,700 batches in 268 MB on disk, the build before the fix ran out of disk after
+6 minutes and 22 GB of temporary files, and the build with it answered in 4 minutes, using at most
+3.3 GB of memory and no temporary files. Memory still grows with the number of batches, so compact a
+store this large: `ynr serve --once --store <url>` compacts it
+([`serve --once`](cli.md#ynr-serve---once)).
+
+The aim for a day's window is under 2 seconds. `sessions` from this spool misses it: the SQL alone
+takes 1.6 s, and before it `ynr query` opens every file (0.6 s) and, one line at a time, decodes,
+stamps and writes out each record it needs (2 s). `session <id>` misses it on the larger store, where
+almost all the time goes on reading tens of thousands of small batches. A running `ynr serve` keeps the spool
+from growing this large.
 
 ## JSON answers
 
 `--format json`, and the server's endpoint, answer with `version`, `query`, `since`, `until`,
-`columns` and `rows` (and `arg`, `lane`, `labels` and `note` where given). This is a contract, and
+`columns` and `rows` (and `arg`, `lane`, `labels`, `note` and `removed` where given). This is a contract, and
 `version` is 1. A new field or column does not change it. Removing or renaming a field or column
 raises it. Read rows by column name, not position.
+
+`removed` is there when spool files written inside the window were removed to keep within
+[the folder limit](spool.md#the-folder-limit), so records may be missing:
+`[{"service":"ynm","through":"2026-12-20T17:04:11Z"}]`. The text output says the same in one line on
+stderr. Only `ynr query` adds it, from the spool on this machine; an answer from `--store`, from
+`ynr central` or from the server's endpoint has none.
 
 ## runs
 
@@ -241,7 +279,7 @@ limit.
 | Column | Meaning |
 |---|---|
 | `session` | The `ynh.session.id`. |
-| `seat` | The harness name, or `(unknown)`. |
+| `seat` | The id of the installed harness that was launched (`ynh.harness.name`), or `(unknown)`: see [When the seat is unknown](#when-the-seat-is-unknown). |
 | `parent`, `parent_seat` | The session that launched it and that one's seat. Both can be empty for a session that was launched from inside another. |
 | `vendor`, `focus`, `item`, `lane` | What it was launched with, where recorded. |
 | `started`, `ended` | When it started, and when it ended if it has. |
@@ -279,6 +317,21 @@ spans, has none. An OpenCode attempt that failed is counted in `requests` and ad
 [`cost`](#cost) says is not counted for OpenCode is missing here too. [`session`](#session) does not read OpenCode's tokens or cost yet, so for an OpenCode
 session its rows do not add up to these. Codex's and Copilot CLI's
 requests and tokens are not read yet, so those columns are empty for their sessions.
+
+### When the seat is unknown
+
+The seat is the harness name on ynh's records of the launch. A session reads `(unknown)` when:
+
+- it was launched from a folder, with `--harness-file` or from the current directory. Such a
+  launch has no installed id, and ynh does not send the manifest's `name` in its place; or
+- the query read no record of its start or end that names it, such as a session still running that
+  started before the lookback described above.
+
+The `seat` label is not used instead, although `labels` may show one. ynh passes a session's
+labels on, as `YNH_LABELS`, to the processes it starts, and an inherited label beats the launched
+harness's own manifest ([ynh #1249](https://github.com/eyelock/ynh/issues/1249)). So a launch made
+inside a seat's session carries that seat's label unless its own `--label` says otherwise, and
+falling back to it would count the launch as that seat.
 
 ## session
 

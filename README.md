@@ -36,7 +36,7 @@ docker run --rm -d --name jaeger -p 16686:16686 -p 4318:4318 jaegertracing/jaege
 ```
 
 `ynr serve` creates the spool at `$XDG_STATE_HOME/ynr/spool` (or `~/.local/state/ynr/spool`) on
-first start. Anything a tool writes into its `local/` folder as OTLP JSON lines then appears in
+first start, and `ynr init` creates it with no `ynr serve`. Anything a tool writes into its `local/` folder as OTLP JSON lines then appears in
 Jaeger at http://localhost:16686.
 
 Ask the store what happened, with the full build (DuckDB, so cgo):
@@ -49,6 +49,24 @@ make full
 ./bin/ynr-full query item github.com/eyelock/ynr#12   # one work item's history
 ./bin/ynr-full query trace <trace id>                 # one trace as a tree
 ```
+
+## Use it with your AI assistant
+
+The `ynr-guide` plugin teaches your assistant to set ynr up and troubleshoot it.
+
+```bash
+claude plugin marketplace add eyelock/ynr && claude plugin install ynr-guide@ynr
+copilot plugin marketplace add eyelock/ynr && copilot plugin install ynr-guide@ynr
+codex plugin marketplace add eyelock/ynr && codex plugin add ynr-guide@ynr
+```
+
+To add the skill to a ynh harness of your own:
+
+```bash
+ynh include add <harness> github.com/eyelock/ynr --path .agents --pick skills/ynr-guide
+```
+
+To work on ynr itself, see [AGENTS.md](AGENTS.md).
 
 ## The spool exporters
 

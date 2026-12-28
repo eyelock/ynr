@@ -1,0 +1,13 @@
+{
+  "name": "ynr-dev",
+  "description": "Contribute to ynr itself: where the code lives, the checks and how a change ships.",
+  "author": {
+    "name": "eyelock",
+    "url": "https://github.com/eyelock"
+  },
+  "keywords": [
+    "ynr",
+    "development",
+    "contributing"
+  ]
+}

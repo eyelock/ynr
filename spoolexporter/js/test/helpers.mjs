@@ -1,9 +1,16 @@
-import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+// Each test file is its own process, so its folders go when it ends.
+const made = [];
+process.on("exit", () => {
+  for (const dir of made) rmSync(dir, { recursive: true, force: true });
+});
+
 export function tempDir() {
-  return mkdtempSync(join(tmpdir(), "spool-"));
+  made.push(mkdtempSync(join(tmpdir(), "spool-")));
+  return made.at(-1);
 }
 
 export function files(dir) {

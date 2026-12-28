@@ -157,7 +157,8 @@ cost by model this year, read the rollups in whole days and months, and read the
 for 30 days and the rollups for 13 months (NFR-15).
 
 **Retention** is per signal (NFR-15): lifecycle rules on each signal's prefixes for S3, and
-deletion by age and total size for a folder.
+deletion by age and total size for a folder. A folder keeps a day's traces and metrics until the day
+is rolled up, where the build writes rollups.
 
 **Erasure.** An erasure list in the reader's configuration names handles to remove (NFR-16).
 Named queries mask them immediately. The affected hours and rollups are re-compacted without

@@ -14,7 +14,8 @@ the same on both.
 ## Set retention on a folder store
 
 A folder store keeps records for 7 days, at most 1 GiB, and rollups for 13 months. ynr applies this
-when `ynr serve` or `ynr central` starts and every ten minutes after. Change the first two with
+when `ynr serve` or `ynr central` starts and every ten minutes after, and once on each
+[`ynr serve --once`](../reference/cli.md#ynr-serve---once). Change the first two with
 flags:
 
 ```bash
@@ -23,7 +24,8 @@ ynr serve --retain 72h --retain-bytes 536870912
 
 `--retain` is how long batches, compacted parts and the item index are kept. `--retain-bytes` caps
 their total size; when the store is over it, the oldest hour goes first, whole, so an hour never
-keeps a manifest without its part. `0` removes the size cap. Rollups are always kept for 13 months,
+keeps a manifest without its part. In the full build, a day's traces and metrics outlast both limits
+until the day is rolled up ([Retention](../reference/store.md#retention)). `0` removes the size cap. Rollups are always kept for 13 months,
 and `--retain` does not change that. The same flags exist on `ynr central`, which applies them only
 when its store is a folder.
 
@@ -70,7 +72,15 @@ when the list is new or changed, not only the compaction lookback, then deletes 
 and the batch files for those hours, rather than leaving them superseded. The sweep reaches the
 longest of what the process keeps: on `ynr serve`, `--retain` (7 days by default) or `--hot-window` if longer; on
 `ynr central`, `--erase-reach` (30 days) or `--compact-lookback` if longer, and, for a folder store, `--retain` if
-longer still. On an S3 store the bucket's lifecycle expiry is the retention, so keep `--erase-reach` at least as long. If the bucket keeps object
+longer still. On an S3 store the bucket's lifecycle expiry is the retention (30 days with the Terraform defaults),
+so make the sweep reach at least that far: on `ynr central`, keep `--erase-reach` at least as long; on `ynr serve`,
+which has no `--erase-reach`, set `--retain` or `--hot-window` at least as long:
+
+```bash
+ynr serve --store "s3://my-ynr-bucket?region=eu-west-2" --erase ~/erase.txt --retain 720h
+```
+
+Here `--retain` deletes nothing from the bucket; it only sets the sweep's reach. If the bucket keeps object
 versions, the Terraform expires noncurrent versions after a day (`noncurrent_version_days`), so a
 deleted object does not linger.
 

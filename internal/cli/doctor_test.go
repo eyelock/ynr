@@ -27,6 +27,7 @@ func TestDoctorReportsAndExits(t *testing.T) {
 	if err := spool.Init(root); err != nil {
 		t.Fatal(err)
 	}
+	writeSpool(t, root, ".ynr/positions.json", "{}") // a serve ran here, and stopped
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 	code, out, _ := run("doctor", "--spool", root, "--store", store.FolderURL(t.TempDir()), "--format", "json")
 	var rep struct {
@@ -51,6 +52,7 @@ func TestDoctorBacklog(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeSpool(t, root, "local/a-1-000001.jsonl", "x\n")
+	writeSpool(t, root, ".ynr/positions.json", "{}")
 	if c := checkBacklog(root, time.Now()); c.Status != statusOK {
 		t.Errorf("a fresh closed file warned: %+v", c)
 	}

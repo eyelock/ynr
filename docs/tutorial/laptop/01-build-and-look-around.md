@@ -81,16 +81,16 @@ Expected:
 ynr v0.2.0-14-g47b1a89 (full)
 ok    otlp      no OTEL_EXPORTER_OTLP_*ENDPOINT set, so tools write to ynr's spool
 ok    path      ynr on PATH is this one: /Users/you/ynr-tutorial/bin/ynr
-warn  spool     /Users/you/ynr-tutorial/state/ynr/spool does not exist yet; ynr serve creates it, and tools write nothing until then
-warn  serve     no ynr serve holds the spool, so nothing is shipped
+warn  spool     /Users/you/ynr-tutorial/state/ynr/spool/local does not exist yet, so tools write nothing; run `ynr init`, or without ynr `mkdir -p -m 700 "/Users/you/ynr-tutorial/state/ynr/spool/local"`
+ok    serve     no ynr serve, and none ran in the last 7 days; tools record without one
 ok    relay     no standing ynr relay writes into /Users/you/ynr-tutorial/state/ynr/spool/local
 ok    backlog   no spool to read
 ok    store     file:///Users/you/ynr-tutorial/data/ynr/store (0 rollup files)
-warn  queries   no hot tier answering: ynr query reads the store and the spool itself, and needs the full build
+ok    queries   no hot tier answering: ynr query reads the store and the spool itself, and needs the full build
 ```
 
 `doctor` only reads; it starts and changes nothing. It exits 1 while any line says `warn` or
-`fail`. The three warnings are what you expect before `ynr serve` has run. In the next lesson they
-turn into `ok`.
+`fail`. The one warning is what you expect before the spool exists. In the next lesson `ynr serve`
+creates it.
 
 Next: [2. Start ynr serve](02-start-ynr-serve.md).

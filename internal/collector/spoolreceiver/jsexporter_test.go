@@ -58,7 +58,8 @@ func TestReadsWhatTheJSExporterWrites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 0 {
+	// The writer's note of when it last trimmed the folder stays; no spool file does.
+	if len(entries) != 1 || entries[0].Name() != ".ynm.trim-at" {
 		t.Fatalf("left behind: %v", entries)
 	}
 }

@@ -181,7 +181,7 @@ func RunWith(ctx context.Context, r store.Reader, spool SpoolReader, q *Query, p
 
 // batchSQL points the batch views at the given files of each signal.
 func batchSQL(files map[string][]string) string {
-	s := strings.ReplaceAll(batchViews, "@promoted@", promotedSQL())
+	s := strings.NewReplacer("@promoted@", promotedSQL(), "@point@", point, "@hpoint@", hpoint).Replace(batchViews)
 	for _, sig := range signals {
 		s = strings.ReplaceAll(s, "@"+sig.name+"@", relation(sig.column, sig.typ, files[sig.name]))
 	}
@@ -263,8 +263,10 @@ func relation(column, typ string, files []string) string {
 	for i, f := range files {
 		quoted[i] = literal(f)
 	}
+	// auto_detect is off because the columns are given: left on, DuckDB still runs its
+	// detection, and reading them took about ten times as long.
 	return fmt.Sprintf("read_json([%s], format = 'newline_delimited', compression = 'gzip', "+
-		"filename = true, ignore_errors = true, maximum_object_size = 16777216, columns = {%s: '%s'})",
+		"auto_detect = false, records = true, filename = true, ignore_errors = true, maximum_object_size = 16777216, columns = {%s: '%s'})",
 		strings.Join(quoted, ", "), column, typ)
 }
 

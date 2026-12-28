@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { FolderTrim, TRIM_SUPPORTED, trimmedFolder } from "./trim.js";
 
 /** Defaults from the spool format. */
 export const DEFAULT_MAX_FILE_BYTES = 8 * 1024 * 1024;
@@ -19,7 +20,10 @@ export interface SpoolWriterOptions {
   instanceId?: string;
   /** Rotates the open file once the next line would pass it. */
   maxFileBytes?: number;
-  /** Caps this writer's files on disk. Over it, records are dropped. */
+  /**
+   * Caps this writer's files on disk. Over it, records are dropped, or, in a
+   * folder the writers trim, its oldest closed file is removed.
+   */
   maxBytes?: number;
   /** Drops an export request larger than this; a reader skips longer lines. */
   maxLineBytes?: number;
@@ -72,6 +76,8 @@ export class SpoolWriter {
   private shutdown = false;
   private closing: Promise<void> | undefined;
   private counts: SpoolStats = { dropped: 0, errors: 0 };
+  /** Set when the folder is one the writers keep within the limit. */
+  private readonly trim: FolderTrim | undefined;
 
   constructor(opts: SpoolWriterOptions) {
     this.dir = opts.dir;
@@ -81,6 +87,9 @@ export class SpoolWriter {
     this.maxBytes = positive(opts.maxBytes, DEFAULT_MAX_BYTES);
     this.maxLineBytes = positive(opts.maxLineBytes, DEFAULT_MAX_LINE_BYTES);
     this.syncTimeoutMs = positive(opts.syncTimeoutMs, DEFAULT_SYNC_TIMEOUT_MS);
+    if (TRIM_SUPPORTED && trimmedFolder(this.dir)) {
+      this.trim = new FolderTrim(this.dir, this.service, this.counts);
+    }
   }
 
   /** What the writer has dropped and failed so far. */
@@ -105,39 +114,86 @@ export class SpoolWriter {
     }
     if (this.diskBytes + n > this.maxBytes) {
       this.reclaim();
+      this.dropOldest(n);
       if (this.diskBytes + n > this.maxBytes) {
         this.counts.dropped += records;
         return;
       }
     }
-    if (this.fd !== undefined && this.fileBytes + n > this.maxFileBytes) {
-      this.rotate();
-    }
-    if (this.fd === undefined && !this.open()) {
-      this.counts.errors++;
-      this.counts.dropped += records;
-      return;
-    }
     const line = Buffer.allocUnsafe(n);
     line.set(json);
     line[n - 1] = 0x0a;
-    let written = 0;
-    try {
-      // A regular file takes the whole buffer; loop only for a short write.
-      while (written < n) {
-        written += fs.writeSync(this.fd as number, line, written, n - written);
+    for (let attempt = 0; ; attempt++) {
+      if (this.fd !== undefined && this.fileBytes + n > this.maxFileBytes) {
+        this.rotate();
       }
+      if (this.fd === undefined && !this.open()) {
+        this.counts.errors++;
+        this.counts.dropped += records;
+        return;
+      }
+      let written = 0;
+      try {
+        // A regular file takes the whole buffer; loop only for a short write.
+        while (written < n) {
+          written += fs.writeSync(this.fd as number, line, written, n - written);
+        }
+      } catch {
+        this.counts.errors++;
+        this.counts.dropped += records;
+        this.fileBytes += written;
+        this.diskBytes += written;
+        // A partial line ends this file; the reader skips it as malformed.
+        this.rotate();
+        return;
+      }
+      this.fileBytes += n;
+      this.diskBytes += n;
+      // A file removed while this writer was quiet takes the line with it:
+      // write it again into the next one.
+      if (!this.unlinked()) break;
+      this.forget();
+      if (attempt > 0) {
+        this.counts.errors++;
+        this.counts.dropped += records;
+        return;
+      }
+    }
+    if (this.trim) this.trim.ifDue();
+  }
+
+  private unlinked(): boolean {
+    if (!TRIM_SUPPORTED) return false;
+    try {
+      return fs.fstatSync(this.fd as number).nlink === 0;
+    } catch {
+      return false;
+    }
+  }
+
+  // Lets go of an open file that has been removed.
+  private forget(): void {
+    try {
+      fs.closeSync(this.fd as number);
     } catch {
       this.counts.errors++;
-      this.counts.dropped += records;
-      this.fileBytes += written;
-      this.diskBytes += written;
-      // A partial line ends this file; the reader skips it as malformed.
-      this.rotate();
-      return;
     }
-    this.fileBytes += n;
-    this.diskBytes += n;
+    this.diskBytes -= this.fileBytes;
+    this.fd = undefined;
+    this.openPath = "";
+    this.fileBytes = 0;
+  }
+
+  // In a trimmed folder, a writer at its cap removes its own oldest closed
+  // files rather than dropping new records.
+  private dropOldest(n: number): void {
+    if (!this.trim || n > this.maxBytes) return;
+    let oldest = this.closedFiles[0];
+    while (this.diskBytes + n > this.maxBytes && oldest && this.trim.drop(oldest.path)) {
+      this.diskBytes -= oldest.size;
+      this.closedFiles.shift();
+      oldest = this.closedFiles[0];
+    }
   }
 
   /**
@@ -152,19 +208,24 @@ export class SpoolWriter {
 
   /**
    * Flushes, closes and renames the open file to .jsonl. Records written
-   * afterwards are dropped and counted. Bounded like sync; never rejects.
+   * afterwards are dropped and counted. It then keeps the folder within the
+   * limit, if a pass is due. Bounded like sync; never rejects.
    */
   close(): Promise<void> {
     if (this.closing) return this.closing;
     this.shutdown = true;
     const fd = this.fd;
     if (fd === undefined) {
+      if (this.seq > 0) this.trim?.ifDue();
       this.closing = Promise.resolve();
       return this.closing;
     }
     // Close and rename only once the flush finishes, even if the caller has
     // stopped waiting for it, so the descriptor is never closed under it.
-    const done = fsyncQuiet(fd, this.counts).then(() => this.rotate());
+    const done = fsyncQuiet(fd, this.counts).then(() => {
+      this.rotate();
+      this.trim?.ifDue();
+    });
     this.closing = this.bounded(done);
     return this.closing;
   }
@@ -233,7 +294,15 @@ export class SpoolWriter {
     let closedPath = this.openPath.slice(0, -OPEN_SUFFIX.length) + CLOSED_SUFFIX;
     try {
       fs.renameSync(this.openPath, closedPath);
-    } catch {
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+        // Removed since the last write: nothing left to count.
+        this.diskBytes -= this.fileBytes;
+        this.fd = undefined;
+        this.openPath = "";
+        this.fileBytes = 0;
+        return;
+      }
       this.counts.errors++;
       closedPath = this.openPath;
     }
