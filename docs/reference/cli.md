@@ -105,8 +105,8 @@ Runs in the foreground until Ctrl-C or `SIGTERM`. With [`--once`](#ynr-serve---o
 | `--max-line` | `4194304` | The longest line accepted, in bytes. Longer lines are skipped and counted. |
 | `--spool-cap` | `1073741824` | The most the spool may hold, in bytes. Over it, the oldest closed and [abandoned](spool.md#what-ynr-serve-does-to-it) files are evicted and counted. |
 | `--hot-window` | `168h` | **full.** How far back the hot tier holds records, for queries. A span is held until it ended that long ago. |
-| `--retain` | `168h` | How long a folder store keeps records. A day not yet rolled up is kept longer ([Retention](store.md#retention)). Rollups are kept 13 months. |
-| `--retain-bytes` | `1073741824` | The most a folder store's records may take, in bytes; the oldest go first. `0` is no cap. |
+| `--retain` | `168h` | How long a folder store keeps records. A day not yet rolled up is kept longer ([Retention](store.md#retention)). Rollups are kept 13 months. Records are deleted this way only when `--store` is a folder; a bucket's lifecycle rules do that on S3. On any store it also sets how far back an `--erase` sweep reaches, or `--hot-window` does if longer, so on S3 keep one of them at least as long as the bucket's lifecycle expiry. |
+| `--retain-bytes` | `1073741824` | The most a folder store's records may take, in bytes; the oldest go first. `0` is no cap. Applies only to a folder store. |
 | `--erase` | none | A file of handles to erase, one on each line. `YNR_ERASE`. |
 | `--ui` | off | **full.** Serves the local dashboard on this address, which must be loopback (`127.0.0.1`, `::1` or `localhost`). `YNR_UI`. |
 | `--registry-tools` | none | Tools whose telemetry registries to learn at startup, comma separated, each run by bare name on `PATH` as `<tool> telemetry registry --format json`. A tool that is missing or fails is logged and skipped. `YNR_REGISTRY_TOOLS`. |
@@ -133,8 +133,8 @@ holds the spool, and then:
    files it shipped.
 2. Applies `--spool-cap`, even when shipping failed.
 3. With a store: compacts it once (**full**), back to its oldest batch or the oldest day still to be
-   rolled up, then applies `--retain` and `--retain-bytes` once. If compaction fails, nothing is deleted
-   from the store.
+   rolled up, then applies `--retain` and `--retain-bytes` once to a folder store. If compaction fails,
+   nothing is deleted from the store.
 
 With a store and `--upstream`, the pass also sends each line to the upstream and waits for the answer
 before the next, so a large backlog arrives whole, and a slow upstream makes the run slower. The first
@@ -177,7 +177,7 @@ ynr central --store <url> [--hot-window 6h] [--socket <path>] [--state <folder>]
 | `--compact-lookback` | `24h` | How far back hours are compacted. A folder store is compacted further back where a day is still to be rolled up. |
 | `--compact-every` | `5m` | How often compaction runs. |
 | `--erase` | none | A file of handles to erase. `YNR_ERASE`. |
-| `--erase-reach` | `720h` | How far back the sweep reaches when the `--erase` list is new or changed, past `--compact-lookback`. Match the bucket's lifecycle expiry (30 days by default). With a folder store the sweep reaches at least `--retain` too, the longer of the two. `ynr serve` sweeps its `--retain` (7 days by default). |
+| `--erase-reach` | `720h` | How far back the sweep reaches when the `--erase` list is new or changed, past `--compact-lookback`. Match the bucket's lifecycle expiry (30 days by default). With a folder store the sweep reaches at least `--retain` too, the longer of the two. `ynr serve` sweeps its `--retain` (7 days by default), or `--hot-window` if longer. |
 | `--ui` | off | Serves the dashboard behind sign-in on this address, such as `0.0.0.0:4320`. Refused unless sign-in is configured. `YNR_UI`. |
 | `--oidc-issuer` | none | The OpenID Connect issuer URL. `YNR_OIDC_ISSUER`. |
 | `--oidc-client-id` | none | The client id registered with the issuer. `YNR_OIDC_CLIENT_ID`. |

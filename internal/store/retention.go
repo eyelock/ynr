@@ -36,12 +36,16 @@ type Retained struct {
 
 // Retain deletes what has aged out, then, while the records are over MaxBytes, the oldest
 // records a whole span (an hour, or a day of the index) at a time, so an hour never keeps a
-// manifest without its part. Keys of no shape it knows are left alone.
+// manifest without its part. Keys of no shape it knows are left alone. It does nothing to a store
+// that is not a folder: a bucket's lifecycle rules are its retention.
 //
 // With HoldUnrolled, MaxBytes stops at a closed day still to be rolled up rather than delete
 // anything newer in its place. The day still open cannot be rolled up, so the cap applies to it.
 func Retain(ctx context.Context, r Reader, p Retention, now time.Time) (Retained, error) {
 	var out Retained
+	if _, ok := r.(*Folder); !ok {
+		return out, nil
+	}
 	var errs []error
 	type unit struct {
 		end  time.Time
