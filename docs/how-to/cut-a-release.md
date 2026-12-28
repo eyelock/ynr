@@ -18,9 +18,9 @@ where the tag is cut. `main` takes pull requests only from `develop`, `release/*
 
 2. **Open a pull request into `main`,** from `develop`, or from `release/vX.Y.Z` cut from it if
    the release needs a change of its own. Put the release notes in the description. The checks
-   **All Clear** and **Verify PR source branch** must pass. Add it to the merge
-   queue with **Merge when ready**; the `main` queue makes a merge commit, never a squash. GitHub deletes a `release/*` branch when
-   its pull request merges.
+   **All Clear** and **Verify PR source branch** must pass. Merge it with
+   **Create a merge commit**, not a squash, which would drop `develop`'s history out of `main`. GitHub
+   deletes a `release/*` branch when its pull request merges.
 
 3. **Tag `vX.Y.Z` on `main` and push the tag.**
 
@@ -86,10 +86,9 @@ make check
 
 ## A hotfix
 
-Branch `hotfix/<what>` from the release tag, fix, and open a pull request into `main`. Add it to the merge
-queue with **Merge when ready** (the `main` queue makes a merge commit), tag the next patch version
-on `main`, and back-merge `main` into `develop` once that release works, as in step 5 of the release
-above: around the queue, with a merge commit.
+Branch `hotfix/<what>` from the release tag, fix, and open a pull request into `main`. Merge it with
+**Create a merge commit**, tag the next patch version on `main`, and back-merge `main` into `develop`
+once that release works, as in step 5 of the release above, also with **Create a merge commit**.
 
 ## The docs site
 
