@@ -174,7 +174,7 @@ ynr central --store <url> [--hot-window 6h] [--socket <path>] [--state <folder>]
 | `--state` | `$XDG_STATE_HOME/ynr/central`, or `~/.local/state/ynr/central` | The folder for the hot tier's database, which only this user can open. A cache: deleting it loses nothing. `YNR_CENTRAL_STATE`. |
 | `--socket` | `central.sock` in `--state` | The Unix socket to answer queries on. When that path is too long for a socket, the default is a name derived from the absolute `--state` under the temporary directory. `YNR_CENTRAL_SOCKET`. |
 | `--poll` | `5s` | How often to poll the store for new batches. |
-| `--compact-lookback` | `24h` | How far back hours are compacted. |
+| `--compact-lookback` | `24h` | How far back hours are compacted. A folder store is compacted further back where a day is still to be rolled up. |
 | `--compact-every` | `5m` | How often compaction runs. |
 | `--erase` | none | A file of handles to erase. `YNR_ERASE`. |
 | `--erase-reach` | `720h` | How far back the sweep reaches when the `--erase` list is new or changed, past `--compact-lookback`. Match the bucket's lifecycle expiry (30 days by default). With a folder store the sweep reaches at least `--retain` too, the longer of the two. `ynr serve` sweeps its `--retain` (7 days by default). |

@@ -180,13 +180,15 @@ func centralCmd(ctx context.Context, args []string, stderr io.Writer) int {
 	}
 	// A bucket's lifecycle rules are its retention (ADR-005); only a folder needs ynr to do it.
 	reach := max(*eraseReach, *lookback)
+	folder := false
 	if u, err := url.Parse(*storeURL); err == nil && u.Scheme == "file" {
+		folder = true
 		reach = max(reach, *retain) // the sweep reaches every record the folder still keeps
-		stop := startRetention(ctx, *storeURL, store.Retention{Records: *retain, Rollups: store.LaptopRetention.Rollups, MaxBytes: *retainBytes}, stderr)
+		stop := startRetention(ctx, *storeURL, store.Retention{Records: *retain, Rollups: store.LaptopRetention.Rollups, MaxBytes: *retainBytes, HoldUnrolled: true}, stderr)
 		defer stop()
 	}
 	c := query.DefaultCompaction
-	c.Lookback = *lookback
+	c.Lookback, c.CatchUp = *lookback, folder
 	c.Retention, c.Swept = reach, &query.SweepMark{}
 	c.Holder = holderID()
 	logf("central on %s: hot tier %s, queries on %s, compacting as %s", r.URL(), *hotWindow, sock, c.Holder)

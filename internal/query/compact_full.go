@@ -22,6 +22,11 @@ import (
 // A new part holds the hour's previous part and its new batches, so batches can be deleted.
 func Compact(ctx context.Context, r store.Reader, c Compaction, now time.Time) (compacted int, err error) {
 	now = now.UTC()
+	if c.CatchUp {
+		if c, err = backToTheOldestNotRolledUp(ctx, r, c, now); err != nil {
+			return 0, err
+		}
+	}
 	last := now.Add(-time.Hour - c.Grace).Truncate(time.Hour) // the last hour closed for long enough
 	var errs []error
 	days := map[time.Time]bool{}   // days whose item index must be rewritten
