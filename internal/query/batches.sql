@@ -57,6 +57,10 @@ SELECT record_hash AS record_id,
 FROM y
 QUALIFY row_number() OVER (PARTITION BY record_id ORDER BY file) = 1;
 
+-- The metric view names each of its CTEs once. DuckDB holds a CTE named twice in memory, and over a
+-- store of many small batches that filled its temporary space (ynr #264). So the four kinds of
+-- point are gathered into one list for each metric and unnested together: pt holds a gauge's or a
+-- sum's point and hp a histogram's, each as it was read, so its record_hash does not change.
 CREATE OR REPLACE VIEW batch_metric_points AS
 WITH r AS (
   SELECT filename AS file, unnest(resourceMetrics) AS rm FROM @metrics@
@@ -67,35 +71,30 @@ WITH r AS (
 ), x AS (
   SELECT file, raw_resource, resource, sm.scope.name AS scope, unnest(sm.metrics) AS m FROM s
 ), p AS (
-  SELECT file, raw_resource, resource, scope, m.name, m.unit, 'gauge' AS type,
-         NULL::VARCHAR AS temporality, NULL::BOOLEAN AS monotonic, unnest(m.gauge.dataPoints) AS dp
-  FROM x
-  UNION ALL
-  SELECT file, raw_resource, resource, scope, m.name, m.unit, 'sum',
-         otel_temporality(m.sum.aggregationTemporality), m.sum.isMonotonic, unnest(m.sum.dataPoints)
-  FROM x
-), h AS (
-  SELECT file, raw_resource, resource, scope, m.name, m.unit, 'histogram' AS type,
-         otel_temporality(m.histogram.aggregationTemporality) AS temporality,
-         unnest(m.histogram.dataPoints) AS dp
-  FROM x
-  UNION ALL
-  SELECT file, raw_resource, resource, scope, m.name, m.unit, 'exponential_histogram',
-         otel_temporality(m.exponentialHistogram.aggregationTemporality),
-         unnest(m.exponentialHistogram.dataPoints)
+  SELECT file, raw_resource, resource, scope, m.name, m.unit, unnest(list_concat(
+    coalesce(list_transform(m.gauge.dataPoints, lambda d: struct_pack(
+      type := 'gauge', temporality := NULL::VARCHAR, monotonic := NULL::BOOLEAN,
+      pt := d, hp := NULL::@hpoint@)), []),
+    coalesce(list_transform(m.sum.dataPoints, lambda d: struct_pack(
+      type := 'sum', temporality := otel_temporality(m.sum.aggregationTemporality), monotonic := m.sum.isMonotonic,
+      pt := d, hp := NULL::@hpoint@)), []),
+    coalesce(list_transform(m.histogram.dataPoints, lambda d: struct_pack(
+      type := 'histogram', temporality := otel_temporality(m.histogram.aggregationTemporality), monotonic := NULL::BOOLEAN,
+      pt := NULL::@point@, hp := d)), []),
+    coalesce(list_transform(m.exponentialHistogram.dataPoints, lambda d: struct_pack(
+      type := 'exponential_histogram', temporality := otel_temporality(m.exponentialHistogram.aggregationTemporality),
+      monotonic := NULL::BOOLEAN, pt := NULL::@point@, hp := d)), [])
+  )) AS u
   FROM x
 ), y AS (
-  SELECT file, resource, scope, name, unit, type, temporality, monotonic,
-         dp.startTimeUnixNano AS start_ns, dp.timeUnixNano AS time_ns,
-         coalesce(otel_num(dp.asDouble), otel_num(dp.asInt)) AS value, NULL::DOUBLE AS count,
-         mask_attrs(otel_attrs(dp.attributes)) AS attributes,
-         md5(identity_attrs(raw_resource.attributes)::VARCHAR || name || dp::VARCHAR) AS record_hash
+  SELECT file, resource, scope, name, unit, u.type AS type, u.temporality AS temporality, u.monotonic AS monotonic,
+         coalesce(u.pt.startTimeUnixNano, u.hp.startTimeUnixNano) AS start_ns,
+         coalesce(u.pt.timeUnixNano, u.hp.timeUnixNano) AS time_ns,
+         coalesce(otel_num(u.pt.asDouble), otel_num(u.pt.asInt), otel_num(u.hp.sum)) AS value,
+         otel_num(u.hp.count) AS count,
+         mask_attrs(otel_attrs(coalesce(u.pt.attributes, u.hp.attributes))) AS attributes,
+         md5(identity_attrs(raw_resource.attributes)::VARCHAR || name || coalesce(u.pt::VARCHAR, u.hp::VARCHAR)) AS record_hash
   FROM p
-  UNION ALL
-  SELECT file, resource, scope, name, unit, type, temporality, NULL,
-         dp.startTimeUnixNano, dp.timeUnixNano, otel_num(dp.sum), otel_num(dp.count),
-         mask_attrs(otel_attrs(dp.attributes)), md5(identity_attrs(raw_resource.attributes)::VARCHAR || name || dp::VARCHAR)
-  FROM h
 )
 SELECT record_hash AS record_id,
        otel_time(time_ns) AS time, otel_time(start_ns) AS start_time, name, unit, type,

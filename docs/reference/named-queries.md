@@ -77,7 +77,14 @@ From a store alone (`--store`), holding what `ynr serve` shipped from a copy of 
 | `session <id>` | 68,700 batches, 283 MB | 0.5 s | 8.4 to 9.7 s | 9 to 10 s |
 
 That 28 MB store is one batch in ten of the 283 MB one. On the whole of the larger store `sessions`
-does not finish: DuckDB fills 10 GB of temporary files and stops with an out of memory error.
+did not finish when these were measured: DuckDB filled its temporary space and stopped with an out of
+memory error. The cause was the metric view, which DuckDB held in memory whole
+([ynr #264](https://github.com/eyelock/ynr/issues/264)). On 2026-12-28, on a 16 GB laptop, over a
+generated store of 68,700 batches in 268 MB on disk, the build before the fix ran out of disk after
+6 minutes and 22 GB of temporary files, and the build with it answered in 4 minutes, using at most
+3.3 GB of memory and no temporary files. Memory still grows with the number of batches, so compact a
+store this large: `ynr serve --once --store <url>` compacts it
+([`serve --once`](cli.md#ynr-serve---once)).
 
 The aim for a day's window is under 2 seconds. `sessions` from this spool misses it: the SQL alone
 takes 1.6 s, and before it `ynr query` opens every file (0.6 s) and, one line at a time, decodes,

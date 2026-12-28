@@ -181,7 +181,7 @@ func RunWith(ctx context.Context, r store.Reader, spool SpoolReader, q *Query, p
 
 // batchSQL points the batch views at the given files of each signal.
 func batchSQL(files map[string][]string) string {
-	s := strings.ReplaceAll(batchViews, "@promoted@", promotedSQL())
+	s := strings.NewReplacer("@promoted@", promotedSQL(), "@point@", point, "@hpoint@", hpoint).Replace(batchViews)
 	for _, sig := range signals {
 		s = strings.ReplaceAll(s, "@"+sig.name+"@", relation(sig.column, sig.typ, files[sig.name]))
 	}
