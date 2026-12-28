@@ -58,9 +58,10 @@ func privateDir(dir string) error {
 	return nil
 }
 
-// serveCompaction is the compaction ynr serve runs: its erasure sweep reaches the records
-// retention serve itself applies (--retain), never less, so no record serve still keeps holds an
-// erased handle.
+// serveCompaction is the compaction ynr serve runs: its erasure sweep reaches --retain or the hot
+// window, whichever is longer, on any store. On a folder store that covers every record serve's
+// retention still keeps. An S3 bucket keeps objects for its lifecycle, which serve does not know,
+// so there the user sets --retain or --hot-window at least that long.
 func serveCompaction(window, retain time.Duration) query.Compaction {
 	c := query.DefaultCompaction
 	c.Lookback, c.CatchUp = window, true

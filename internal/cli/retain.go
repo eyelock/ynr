@@ -13,7 +13,7 @@ import (
 // retainEvery is how often ynr serve applies retention to its folder store.
 const retainEvery = 10 * time.Minute
 
-// startRetention applies retention to a readable store now and every retainEvery, in both
+// startRetention applies retention to a folder store (store.Retain leaves S3 alone) now and every retainEvery, in both
 // builds: deleting needs no DuckDB, so a slim ynr serve's folder never grows without bound.
 func startRetention(ctx context.Context, storeURL string, p store.Retention, stderr io.Writer) (stop func()) {
 	if storeURL == "" {
