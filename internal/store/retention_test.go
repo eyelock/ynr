@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -100,4 +101,68 @@ func TestRetainLeavesAnS3StoreAlone(t *testing.T) {
 	if err != nil || got != (Retained{}) || requests.Load() != 0 {
 		t.Fatalf("retained %+v, %v, after %d requests; want nothing asked of the bucket", got, err, requests.Load())
 	}
+}
+
+// With HoldUnrolled, a day's spans and metrics stay until the day has its rollups, by age and by
+// size, and logs, which have no rollup, do not wait.
+func TestRetainHoldsUnrolledDays(t *testing.T) {
+	r, err := OpenReader(FolderURL(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	now := time.Date(2026, 10, 20, 12, 30, 0, 0, time.UTC)
+	put := func(key string) string {
+		t.Helper()
+		if err := r.Put(ctx, key, []byte(strings.Repeat("x", 10))); err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
+	old := now.Add(-10 * 24 * time.Hour).Truncate(time.Hour)
+	newer, open := old.Add(24*time.Hour), now.Add(-2*time.Hour).Truncate(time.Hour)
+	batch := put(BatchKey(Traces, old, "laptop", NewULID(old), "local.x", 0, 1))
+	part := put(PartKey(Metrics, old, 1))
+	put(BatchKey(Logs, old, "laptop", NewULID(old), "local.x", 0, 1))
+	after := put(BatchKey(Logs, newer, "laptop", NewULID(newer), "local.x", 0, 1))
+	today := put(BatchKey(Traces, open, "laptop", NewULID(open), "local.x", 0, 1))
+	has := func(want ...string) {
+		t.Helper()
+		var got []string
+		for _, prefix := range []string{Traces + "/", Logs + "/", Metrics + "/", "compacted/"} {
+			keys, err := r.List(ctx, prefix)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, keys...)
+		}
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Fatalf("have %v\nwant %v", got, want)
+		}
+	}
+	retain := func(p Retention) {
+		t.Helper()
+		p.HoldUnrolled = true
+		if _, err := Retain(ctx, r, p, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// By age, only the logs go.
+	retain(Retention{Records: 7 * 24 * time.Hour})
+	has(batch, part, today)
+	// By size, nothing newer than the unrolled day goes in its place.
+	after = put(after)
+	retain(Retention{MaxBytes: 1})
+	has(batch, part, after, today)
+
+	// Once the day is rolled up it goes. It is the oldest with records, so runs alone would do.
+	put(RollupKey(RollupRuns, Daily, old))
+	retain(Retention{Records: 7 * 24 * time.Hour})
+	has(today)
+	// The open day cannot be rolled up, so the size cap applies to it.
+	retain(Retention{MaxBytes: 1})
+	has()
 }

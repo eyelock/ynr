@@ -88,3 +88,59 @@ func TestServeOnceRollsUpACompactedDayWithNoBatches(t *testing.T) {
 		t.Fatalf("rollups %v %v", rollups, err)
 	}
 }
+
+// ynr serve restarted after more than the retention and its lookback: retention, which runs
+// before the first compaction, keeps the day that was never rolled up; compaction reaches back
+// to roll it up; and only then does retention delete it (ynr #263).
+func TestServeRestartRollsUpBeforeRetentionDeletes(t *testing.T) {
+	r, err := store.OpenReader(store.FolderURL(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	day := now.Add(-20 * 24 * time.Hour).Truncate(24 * time.Hour)
+	at := day.Add(8 * time.Hour)
+	var gz bytes.Buffer
+	zw := gzip.NewWriter(&gz)
+	_, _ = zw.Write([]byte(onceSpan))
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Put(t.Context(), store.BatchKey(store.Traces, at, "laptop", store.NewULID(at), "local.x", 0, 1), gz.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	c := serveCompaction(7*24*time.Hour, 7*24*time.Hour)
+	// Before serve stopped it compacted the hour, but the day had not closed.
+	if _, err := query.Compact(t.Context(), r, c, day.Add(10*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	p := store.LaptopRetention
+	p.HoldUnrolled = true
+	count := func(prefix string) int {
+		t.Helper()
+		keys, err := r.List(t.Context(), prefix)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(keys)
+	}
+	if _, err := store.Retain(t.Context(), r, p, now); err != nil {
+		t.Fatal(err)
+	}
+	if count("compacted/") == 0 {
+		t.Fatal("retention deleted a day that was not rolled up")
+	}
+	if _, err := query.Compact(t.Context(), r, c, now); err != nil {
+		t.Fatal(err)
+	}
+	rollups, err := r.List(t.Context(), "rollups/")
+	if err != nil || !strings.Contains(strings.Join(rollups, " "), store.RollupKey(store.RollupRuns, store.Daily, day)) {
+		t.Fatalf("rollups %v %v", rollups, err)
+	}
+	if _, err := store.Retain(t.Context(), r, p, now); err != nil {
+		t.Fatal(err)
+	}
+	if n := count("compacted/") + count(store.Traces+"/"); n != 0 {
+		t.Fatalf("%d records left after the day was rolled up", n)
+	}
+}

@@ -40,6 +40,10 @@ type Compaction struct {
 	Keep time.Duration
 	// Lookback is how far back hours are compacted.
 	Lookback time.Duration
+	// CatchUp reaches back past Lookback to the oldest batch, and to the oldest compacted day
+	// with no rollup: ynr may not have run for longer than Lookback. ynr serve sets it for any
+	// store it reads, ynr central for a folder store only.
+	CatchUp bool
 	// Retention is how far back an erasure sweep reaches: when the erasure list changes, every
 	// hour from this far back that holds an erased handle is compacted again without it, though
 	// older than Lookback. Lookback when zero or shorter.

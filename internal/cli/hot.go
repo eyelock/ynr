@@ -63,7 +63,7 @@ func privateDir(dir string) error {
 // erased handle.
 func serveCompaction(window, retain time.Duration) query.Compaction {
 	c := query.DefaultCompaction
-	c.Lookback = window
+	c.Lookback, c.CatchUp = window, true
 	c.Retention, c.Swept = max(window, retain), &query.SweepMark{}
 	return c
 }
