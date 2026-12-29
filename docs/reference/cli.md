@@ -257,7 +257,10 @@ error strings, is dropped although it is on the list, and so is a span's status 
 `error_type`, `error_class` and `error_code` are kept. Resource and scope attributes are not held to
 the list, and the strip rules below apply to them as to any vendor's.
 
-The relay counts the names it dropped for not being on that list. A standing
+The relay counts the names it dropped for not being on that list, except a copy of the record's
+resource: Claude Code copies resource attributes, run labels (`ynh.label.<key>`) among them, onto
+every record, so a name its resource holds with the same value is dropped from the record and not
+counted. A standing
 relay writes the names and counts, never values, to `.ynr-relay-attrs.json` in its folder, which
 `ynr doctor` shows as the `vendor` check, and every relay prints them when it stops. See
 [Re-verify the Claude Code attribute list](../how-to/re-verify-the-claude-code-attribute-list.md).
