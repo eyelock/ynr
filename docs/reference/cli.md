@@ -338,7 +338,7 @@ ynr telemetry registry [--format text|json]
 ```
 
 Prints the names ynr itself writes: `ynr.provenance`, `ynr.provenance.warning`, `ynr.collector.id`,
-`ynr.collector.instance`, `ynr.received_at`, `ynr.registry` and `ynr.registry.name`; it declares no metrics. `--format json` prints the registry as JSON, in the shape every YN tool's
+`ynr.collector.instance`, `ynr.received_at`, `ynr.shell.program`, `ynr.registry` and `ynr.registry.name`; it declares no metrics. `--format json` prints the registry as JSON, in the shape every YN tool's
 `telemetry registry --format json` prints: `tool`, `version`, `semantic_conventions`, `attributes`,
 `spans`, `events` and `metrics`.
 
