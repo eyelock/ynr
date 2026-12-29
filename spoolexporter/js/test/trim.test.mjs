@@ -208,6 +208,25 @@ for (const tt of [
   });
 }
 
+// A machine too slow to look at more than one batch of files, or to remove any,
+// still gets a folder under its file limit, in a set number of passes.
+for (const [name, bytes] of [
+  ["over files", 1 << 30],
+  ["over files and bytes", 1000],
+]) {
+  test(`a slow machine still keeps the file limit: ${name}`, posix, async () => {
+    const dir = spoolDir("local");
+    const count = 1200;
+    const limit = 500;
+    for (let i = 0; i < count; i++) put(dir, old("ynm", UUID, i + 10), 10, HOUR);
+    // Each pass over the file limit removes at least limit/50 files.
+    const passes = Math.floor((count - limit + limit / 50) / (limit / 50));
+    for (let i = 0; i < passes; i++) await writeAndClose(dir, "ynm", limits(bytes, limit, 0, 0));
+    const left = matching(dir, "ynm").count;
+    assert.ok(left <= limit, `${left} files after ${passes} passes`);
+  });
+}
+
 test("a killed pass over-reports, and a claim it left is removed", posix, async () => {
   const dir = spoolDir("local");
   const p = put(dir, old("ynm", UUID, 90), 500, 2 * HOUR);

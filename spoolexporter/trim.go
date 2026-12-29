@@ -212,8 +212,13 @@ func (f spoolFile) young(now time.Time) bool {
 	return strings.HasSuffix(f.path, ".open.jsonl") && now.Sub(f.mod) < trimAbsent
 }
 
-// list returns this service's files in the folder, stopping after the listing
-// time; cut reports that it stopped early.
+// list returns this service's files in the folder; cut reports that it did not
+// look at them all. After the listing time it stops if it has seen more files
+// than the limit. If not, it reads on by name alone, which is much faster than
+// looking at each file, and looks at more only when the names show the folder
+// holds more files than the limit, until it has seen that many. So a slow
+// machine never hides that a folder is over its file limit, over its byte limit
+// or not.
 func (w *Writer) list() (files []spoolFile, total int64, cut bool) {
 	d, err := os.Open(w.opts.Dir)
 	if err != nil {
@@ -222,6 +227,16 @@ func (w *Writer) list() (files []spoolFile, total int64, cut bool) {
 	}
 	defer func() { _ = d.Close() }()
 	name := servicePattern(w.opts.Service)
+	add := func(e fs.DirEntry) {
+		fi, err := e.Info()
+		if err != nil || !ownFile(fi) {
+			return
+		}
+		files = append(files, spoolFile{filepath.Join(w.opts.Dir, e.Name()), fi.Size(), fi.ModTime()})
+		total += fi.Size()
+	}
+	var unseen []fs.DirEntry // names read after the listing time, not looked at
+	late := false
 	start := time.Now()
 	for {
 		entries, err := d.ReadDir(listBatch)
@@ -234,22 +249,35 @@ func (w *Writer) list() (files []spoolFile, total int64, cut bool) {
 			if !name.MatchString(e.Name()) {
 				continue
 			}
-			fi, err := e.Info()
-			if err != nil || !ownFile(fi) {
-				continue
+			if late {
+				unseen = append(unseen, e)
+			} else {
+				add(e)
 			}
-			files = append(files, spoolFile{filepath.Join(w.opts.Dir, e.Name()), fi.Size(), fi.ModTime()})
-			total += fi.Size()
+		}
+		if late && len(files)+len(unseen) > w.limits.files {
+			for len(unseen) > 0 && len(files) <= w.limits.files {
+				add(unseen[0])
+				unseen = unseen[1:]
+			}
+			if len(files) > w.limits.files {
+				return files, total, true
+			}
 		}
 		if err != nil {
 			if !errors.Is(err, io.EOF) {
 				w.errors.Add(1)
-				cut = true
+				return files, total, true
 			}
-			return files, total, cut
+			return files, total, len(unseen) > 0
 		}
-		if time.Since(start) >= w.limits.listFor {
-			return files, total, true
+		if !late && time.Since(start) >= w.limits.listFor {
+			// Over the byte limit is no reason to stop: the names are
+			// still needed to tell whether the file limit is passed too.
+			if len(files) > w.limits.files {
+				return files, total, true
+			}
+			late = true
 		}
 	}
 }
@@ -286,9 +314,16 @@ func (w *Writer) trim(marker string, now time.Time) {
 	var removed int
 	var removedBytes int64
 	var through time.Time
+	// Over the file limit, a pass removes this many before the time stops it,
+	// so that a slow machine still gets under the limit in a set number of
+	// passes.
+	atLeast := 0
+	if count > lim.files {
+		atLeast = lim.files / 50
+	}
 	start := time.Now()
 	for _, f := range plan {
-		if time.Since(start) >= lim.removeFor {
+		if removed >= atLeast && time.Since(start) >= lim.removeFor {
 			break
 		}
 		// Looked at again: a quiet writer may have written since.
