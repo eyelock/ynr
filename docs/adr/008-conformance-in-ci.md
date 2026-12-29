@@ -21,12 +21,12 @@ reads what was written, and checks how the tool behaved:
 | Contract rule (ADR-006) | Check |
 |---|---|
 | 1 Where to write | run with `OTEL_EXPORTER_OTLP_*` set, with only a spool, and with neither: telemetry arrives at the right place, and with neither nothing is written |
-| 2 Resource | every record has `service.name`, `service.version` and `service.instance.id`; values in `OTEL_RESOURCE_ATTRIBUTES` arrive |
+| 2 Resource | every record has `service.name`, `service.version` and `service.instance.id`; values in `OTEL_RESOURCE_ATTRIBUTES` and `YNR_RESOURCE_ATTRIBUTES` arrive, and the first wins for a key both carry |
 | 3, 4 Trace context | given `TRACEPARENT`, the tool's root span is its child; a spawned process or HTTP call carries it on |
 | 5 Started events | every unit-of-work span has a matching `started` event; a scenario killed mid-run leaves its `started` event and every batch written before the kill |
 | 7 Names | `<tool> telemetry registry --format json` matches the tool's own registry, and Weaver's live check passes every record against it |
 | 8 Cardinality | no metric attribute exceeds the limit its registry declares (a `ynr.cardinality` annotation on the attribute), and none looks like an id (ULIDs, UUIDs, hashes, item keys) |
-| 10 No content | canary strings planted in the inputs (prompt, ticket text, file contents, memory bodies, a fake secret) never appear in any record ; and a fixture of vendor records carrying `cwd`, `host.name`, `user.email`, `tool_input`, `tool_parameters` and the four account ids is sent through the relay, and none of those keys, nor an account id's raw value, reaches the spool; Claude Code records add `full_command` and unlisted `bash_argv0` values, which must not reach it either, and a `bash_argv0` of `git`, which must (the scrub check) |
+| 10 No content | canary strings planted in the inputs (prompt, ticket text, file contents, memory bodies, a fake secret) never appear in any record ; and a fixture of vendor records carrying `cwd`, `host.name`, `user.email`, `tool_input`, `tool_parameters`, the four account ids and a forged `ynr.shell.program` is sent through the relay, and none of those keys, nor an account id's raw value, nor the forged name, reaches the spool; Claude Code records add `full_command` and unlisted `bash_argv0` values, which must not reach it either, a `bash_argv0` of `git`, which must, and a `full_command` of `cd <secret> && make`, which must arrive as `ynr.shell.program` `make` (the scrub check) |
 | 11 Outcomes | each unit-of-work span ends with an outcome from the tool's own vocabulary and a matching status |
 | 12 Never blocks | with the spool on a full filesystem, and with an operator endpoint that accepts connections and never answers, the exit code is unchanged and the tool exits within its normal time plus the flush limit |
 | 13 Never into memory | with ynm in the test, ynm's store holds the same records before and after the scenario, apart from those the scenario writes on purpose, and contains no canary string |
@@ -129,8 +129,24 @@ as an ordinary step; there is no separate action to maintain, and no token is ne
   part of All Clear, so it runs on every pull request.
 - Still true: a tool's own CI must install weaver for its `ynr conformance` run to include the live check.
 
+2026-12-29, the session resource variable is checked ([ynr #259](https://github.com/eyelock/ynr/issues/259)).
+
+- **Built:** rule 2 sets both resource variables and fails a tool that does not merge
+  `YNR_RESOURCE_ATTRIBUTES`, or lets it win over `OTEL_RESOURCE_ATTRIBUTES`
+  ([the check](../how-to/add-conformance-to-ci.md#the-session-resource-variable-check)).
+- **Seen 2026-12-29,** each tool's own `make conformance` on its `develop` branch, with this check:
+  ynm ([ee8c18b](https://github.com/eyelock/ynm/commit/ee8c18b)) passes. ynh
+  ([39e6b528](https://github.com/eyelock/ynh/commit/39e6b528)) fails it: ynh sets the variable and
+  reads the parent id from it, but does not merge it into its own records. ynf
+  ([420249c](https://github.com/eyelock/ynf/commit/420249c)) fails it
+  ([ynf #350](https://github.com/eyelock/ynf/issues/350) is open).
+- **So the order to require it:** ynm once `ynr` releases the check; ynh and ynf each once it
+  merges the variable. A tool requires it by raising its pinned `ynr`.
+
 ## History
 
 - 2026-10-05: drafted.
 - 2026-11-23: Addendum records what is built and what is not (ynr #159).
 - 2026-11-26: Addendum records Weaver's live check as built (ynr #172).
+- 2026-12-29: Addendum records the session resource variable check and the order to require it (ynr #259).
+- 2026-12-29: The rule 10 row says the scrub check also covers `ynr.shell.program` (ynr #242).

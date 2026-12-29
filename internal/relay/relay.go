@@ -32,6 +32,7 @@ import (
 	"golang.org/x/time/rate"
 
 	"github.com/eyelock/ynr"
+	"github.com/eyelock/ynr/internal/names"
 	"github.com/eyelock/ynr/internal/shellprog"
 	"github.com/eyelock/ynr/internal/spool"
 	"github.com/eyelock/ynr/spoolexporter"
@@ -176,7 +177,7 @@ func New(cfg Config) (*Relay, error) {
 		if slices.Contains(Stripped, k) {
 			return nil, fmt.Errorf("relay: resource attribute %q is on the strip list (it names a person or the machine) and cannot be stamped", k)
 		}
-		if k == shellprog.Attribute {
+		if k == shellprog.Attribute || k == names.AttrShellProgram {
 			return nil, fmt.Errorf("relay: resource attribute %q names the program of one shell call and cannot be stamped", k)
 		}
 		// The stamp is applied after the strip, so a value the strip rules would drop must not be
@@ -367,7 +368,13 @@ func (r *Relay) decodeTraces(b []byte, js bool) ([]byte, int, error) {
 
 // writeTraces scrubs and stamps td and returns it as OTLP JSON with its span count.
 func (r *Relay) writeTraces(td ptrace.Traces) ([]byte, int, error) {
+	// Read before the scrub takes the command line away, written after it has dropped any such
+	// attribute the sender set.
+	programs := shellPrograms(td)
 	r.stripped.Add(int64(r.scrub.traces(td)))
+	for sp, p := range programs {
+		sp.Attributes().PutStr(names.AttrShellProgram, p)
+	}
 	for _, rs := range td.ResourceSpans().All() {
 		r.stamp(rs.Resource().Attributes())
 	}
@@ -401,6 +408,32 @@ func (r *Relay) decodeLogs(b []byte, js bool) ([]byte, int, error) {
 	}
 	out, err := req.MarshalJSON()
 	return out, req.Logs().LogRecordCount(), err
+}
+
+// shellPrograms is the program named by each Claude Code shell call in td: a claude_code.tool span
+// in a Claude Code scope, from its top-level full_command string and nothing else. Every value is on
+// ynr's list, which is checked here since no scrub rule covers what is added after the scrub. The
+// command is never logged or put in an error.
+func shellPrograms(td ptrace.Traces) map[ptrace.Span]string {
+	out := map[ptrace.Span]string{}
+	for _, rs := range td.ResourceSpans().All() {
+		for _, ss := range rs.ScopeSpans().All() {
+			if !claudeScope(ss.Scope().Name()) {
+				continue
+			}
+			for _, sp := range ss.Spans().All() {
+				if sp.Name() != "claude_code.tool" {
+					continue
+				}
+				if v, ok := sp.Attributes().Get("full_command"); ok && v.Type() == pcommon.ValueTypeStr {
+					if p := shellprog.Program(v.Str()); shellprog.Known(p) {
+						out[sp] = p
+					}
+				}
+			}
+		}
+	}
+	return out
 }
 
 // stamp sets the configured resource attributes on a resource, replacing a vendor's value.

@@ -27,5 +27,14 @@ func CheckLabel(l string) error {
 	return nil
 }
 
+// labelValueCap is the most distinct values of one label key an answer names; the rest read as
+// LabelOther. It is the cap ynh's registry declares for ynh.label (ynr.cardinality), which ynh
+// does not enforce (its telemetry spec 5.3.3).
+const labelValueCap = 100
+
+// LabelOther is what a label value past the cap reads as. No label can hold it: the grammar has
+// no parentheses.
+const LabelOther = "(other)"
+
 // LabelsParam joins labels into the text the queries' labels_match takes: empty for no filter.
 func LabelsParam(labels []string) string { return strings.Join(labels, "\x1f") }

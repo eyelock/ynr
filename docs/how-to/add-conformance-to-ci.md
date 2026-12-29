@@ -107,6 +107,27 @@ the whole report; `--keep` keeps the temporary spools for looking at what was wr
 bounds one run of a scenario (60 seconds by default) and `--flush-limit` is the tool's bound on its
 flush at exit (2 seconds by default).
 
+## The session resource variable check
+
+Every run of a scenario sets both resource variables. `OTEL_RESOURCE_ATTRIBUTES` holds
+`conformance.marker`. `YNR_RESOURCE_ATTRIBUTES`, the
+[session resource variable](../adr/006-sibling-instrumentation-contract.md#the-session-resource-variable),
+holds `conformance.session` and a second, different value of `conformance.marker`. In the runs with
+a spool only and with an operator endpoint, rule 2's `session resource variable` line fails if a
+record of the tool's lacks `conformance.session`, or carries the second `conformance.marker`: the
+standard variable must win. Neither attribute is the tool's to declare in its registry.
+
+It needs no setting, so a tool is held to it from the first pin of a `ynr` release that has it
+(v0.8.0). Raise a tool's pin only once the branch that CI checks merges the variable into the
+tool's own records, or the check fails:
+
+1. Release `ynr` with the check.
+2. Raise the pin of each tool that already merges the variable.
+3. For each other tool, merge the variable first, then raise the pin. A job that raises the pin by
+   itself, as ynf's weekly bump does, fails its pull request until then.
+
+[ADR-008](../adr/008-conformance-in-ci.md#addenda) records where ynm, ynh and ynf stood.
+
 ## What the scrub check does
 
 Rule 10 has a second check beside the canary strings. Every run of `ynr conformance` starts the
@@ -117,9 +138,13 @@ task text, tool inputs and outputs, error text, file paths and process identity
 ([CLI reference](../reference/cli.md#ynr-relay)), with content in a log body and a span status message, and
 reads the spool the relay wrote. The fixture also has Claude Code records, carrying an attribute name that is not verified and
 a raw error string, a command line in `full_command` and `tool_parameters`, and `bash_argv0` holding
-an unlisted value, a path and an assignment, and one record with `bash_argv0` `git`. It fails if any
+an unlisted value, a path and an assignment, and one record with `bash_argv0` `git`. Its
+`claude_code.tool` spans hold a secret in `full_command` as the program, after `cd`, as a path, as an
+assignment's value and as an argument, one of them as `cd <secret> && make`; other records send a
+`ynr.shell.program` of their own. It fails if any
 of those keys is still there (`bash_argv0` excepted), if an account id's raw value is, if the
-unverified attribute, the error string, any content or any part of the command line is, if `git` did not arrive, and
+unverified attribute, the error string, any content or any part of the command line is, if a sender's
+`ynr.shell.program` is, if `git` did not arrive or `ynr.shell.program` `make` was not derived, and
 also if the fixture never reached the spool. It needs no scenario and no setting, and it runs once per
 scenario in the report. It checks the relay that ships in the `ynr` you pinned, so bumping the pin brings the check, and
 the relay it checks, together.

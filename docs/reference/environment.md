@@ -27,7 +27,7 @@ given. Two secrets are read from the environment only.
 | `YNR_OIDC_CLIENT_SECRET` | `central --ui` | The client secret. Environment only. |
 | `YNR_SESSION_SECRET` | `central --ui` | The key that signs sessions, at least 32 bytes. Environment only. Without it, a random key is made and sessions end when central restarts. |
 | `YNR_SPOOL` | `relay` | The writer folder to write into, when `--spool` is not given. |
-| `XDG_STATE_HOME` | all | Where the spool and central's state default to: `$XDG_STATE_HOME/ynr/...`, else `~/.local/state/ynr/...`. |
+| `XDG_STATE_HOME` | all | Where the spool and central's state default to: `$XDG_STATE_HOME/ynr/...`, else `~/.local/state/ynr/...`. The spool root ignores a relative value. |
 | `XDG_DATA_HOME` | all | Where the folder store defaults to: `$XDG_DATA_HOME/ynr/store`, else `~/.local/share/ynr/store`. |
 | `PATH` | `serve`, `relay`, `conformance` | Where `ynr` finds the tools it runs by bare name: those named in `--registry-tools` (for `relay`, only when given `--resource-attr`), and the stub vendor and the tool under test. |
 | `AWS_*` | S3 stores | The AWS SDK's usual chain: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_PROFILE`, `AWS_REGION` and the rest. |
@@ -44,7 +44,7 @@ These are not ynr's settings; they are what a tool reads to decide where to writ
 | `YNR_SPOOL` | The writer folder a tool writes to. ynh sets it for a run, and an MCP server such as ynm reads it. |
 | `OTEL_EXPORTER_OTLP_*` | When set explicitly, a tool exports to that collector instead of to the spool. |
 | `OTEL_RESOURCE_ATTRIBUTES` | The standard resource attributes; every tool honours it. |
-| `YNR_RESOURCE_ATTRIBUTES` | The session's resource attributes, for where a vendor does not pass the standard variable on ([ADR-006](../adr/006-sibling-instrumentation-contract.md#the-session-resource-variable)). No tool sets or reads it yet. |
+| `YNR_RESOURCE_ATTRIBUTES` | The session's resource attributes, for where a vendor does not pass the standard variable on ([ADR-006](../adr/006-sibling-instrumentation-contract.md#the-session-resource-variable)). `ynr conformance` sets it for every run, to check that a tool merges it ([what it checks](../how-to/add-conformance-to-ci.md#the-session-resource-variable-check)). |
 | `TRACEPARENT`, `TRACESTATE` | The trace a process joins. |
 
 ## The stub vendor reads

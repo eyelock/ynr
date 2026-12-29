@@ -153,12 +153,26 @@ func resource(r pcommon.Resource) {
 	if !breaks["noinstance"] {
 		a.PutStr("service.instance.id", fmt.Sprint(os.Getpid()))
 	}
-	if !breaks["noresattrs"] {
-		for _, kv := range strings.Split(os.Getenv("OTEL_RESOURCE_ATTRIBUTES"), ",") {
+	merge := func(name string) {
+		for _, kv := range strings.Split(os.Getenv(name), ",") {
 			if k, v, ok := strings.Cut(kv, "="); ok {
 				a.PutStr(k, v)
 			}
 		}
+	}
+	// Later wins, so the session resource variable goes first (ADR-006).
+	order := []string{"YNR_RESOURCE_ATTRIBUTES", "OTEL_RESOURCE_ATTRIBUTES"}
+	if breaks["sessionwins"] {
+		order[0], order[1] = order[1], order[0]
+	}
+	for _, name := range order {
+		if name == "YNR_RESOURCE_ATTRIBUTES" && breaks["nosessionvar"] {
+			continue
+		}
+		if name == "OTEL_RESOURCE_ATTRIBUTES" && breaks["noresattrs"] {
+			continue
+		}
+		merge(name)
 	}
 }
 

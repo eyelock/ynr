@@ -257,7 +257,10 @@ error strings, is dropped although it is on the list, and so is a span's status 
 `error_type`, `error_class` and `error_code` are kept. Resource and scope attributes are not held to
 the list, and the strip rules below apply to them as to any vendor's.
 
-The relay counts the names it dropped for not being on that list. A standing
+The relay counts the names it dropped for not being on that list, except a copy of the record's
+resource: Claude Code copies resource attributes, run labels (`ynh.label.<key>`) among them, onto
+every record, so a name its resource holds with the same value is dropped from the record and not
+counted. A standing
 relay writes the names and counts, never values, to `.ynr-relay-attrs.json` in its folder, which
 `ynr doctor` shows as the `vendor` check, and every relay prints them when it stops. See
 [Re-verify the Claude Code attribute list](../how-to/re-verify-the-claude-code-attribute-list.md).
@@ -293,7 +296,13 @@ the scope, a span, a span event or link, a data point or exemplar, or a log reco
 - `bash_argv0`, the program a Claude Code shell call ran, unless its whole value is a word on the
   list compiled into ynr
   ([shellprog.go](../../internal/shellprog/shellprog.go)); `full_command` and the other content
-  attributes (`prompt`, `response` and the like) are dropped whole.
+  attributes (`prompt`, `response` and the like) are dropped whole;
+- `ynr.shell.program`, which only the relay sets: a sender's is dropped whatever its value.
+
+Before it drops `full_command` from a Claude Code `claude_code.tool` span, the relay reads which
+program the command names and adds it to the span as `ynr.shell.program`, only when it is a word on
+the same list ([what it reads](named-queries.md#the-program-of-a-shell-call)). It needs Claude
+Code's tool details (`OTEL_LOG_TOOL_DETAILS=1`), without which there is no `full_command`.
 
 A list holding such a value is dropped whole; inside a map value, just the offending keys go.
 `user.name`, which ADR-002 uses for a person's host-qualified handle, is kept until ADR-006
@@ -329,7 +338,7 @@ ynr telemetry registry [--format text|json]
 ```
 
 Prints the names ynr itself writes: `ynr.provenance`, `ynr.provenance.warning`, `ynr.collector.id`,
-`ynr.collector.instance`, `ynr.received_at`, `ynr.registry` and `ynr.registry.name`; it declares no metrics. `--format json` prints the registry as JSON, in the shape every YN tool's
+`ynr.collector.instance`, `ynr.received_at`, `ynr.shell.program`, `ynr.registry` and `ynr.registry.name`; it declares no metrics. `--format json` prints the registry as JSON, in the shape every YN tool's
 `telemetry registry --format json` prints: `tool`, `version`, `semantic_conventions`, `attributes`,
 `spans`, `events` and `metrics`.
 
@@ -347,6 +356,10 @@ ynr conformance [--file .ynr/conformance.yaml] [--format text|json] [--timeout 6
 | `--timeout` | `60s` | The longest one run of a scenario may take. |
 | `--flush-limit` | `2s` | The tool's bound on its flush at exit (rule 12). |
 | `--keep` | off | Keeps the temporary folders, for looking at what was written. |
+
+Every run sets `OTEL_RESOURCE_ATTRIBUTES` and `YNR_RESOURCE_ATTRIBUTES`, and rule 2 fails if an
+attribute of the second is missing from the tool's records, or wins a key both carry
+([the check](../how-to/add-conformance-to-ci.md#the-session-resource-variable-check)).
 
 Exit 1 if any check fails, 30 if the file cannot be read. The stub vendor and the tool under test
 are found by bare name on `PATH`, and so is `ynm`, for rule 13: with it present, each scenario's runs get a

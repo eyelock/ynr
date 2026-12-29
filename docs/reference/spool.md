@@ -6,7 +6,7 @@ contract between a tool and ynr ([ADR-004](../adr/004-spool-detection-and-wiring
 ## Location
 
 The spool root is, in order: `--spool`, `YNR_SPOOL_ROOT`, `$XDG_STATE_HOME/ynr/spool`, then
-`~/.local/state/ynr/spool`. A tool writes into one writer folder under it, named by `YNR_SPOOL`, or by
+`~/.local/state/ynr/spool`. A relative `XDG_STATE_HOME` is ignored, as ynh ignores it ([ynh's telemetry spec](https://github.com/eyelock/ynh/blob/develop/docs/spec/telemetry.md#7-the-spool-and-relay-contract), 7.2). A tool writes into one writer folder under it, named by `YNR_SPOOL`, or by
 default `<root>/local`.
 
 `ynr serve` creates the spool's folders, and so does `ynr init [--spool <root>]`, which then exits.

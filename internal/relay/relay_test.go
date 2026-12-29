@@ -934,6 +934,88 @@ func TestRelay_CountsUnknownClaudeCodeNames(t *testing.T) {
 	}
 }
 
+// TestRelay_ResourceCopiesAreNotCounted: Claude Code copies resource attributes, run labels among
+// them, onto its records. A record attribute that repeats its own resource's name and value is
+// dropped but not counted; one the resource lacks, or holds with another value, is counted.
+func TestRelay_ResourceCopiesAreNotCounted(t *testing.T) {
+	dir := t.TempDir()
+	r, stop := start(t, Config{Dir: dir, Listen: freePort(t)})
+	const scope = "com.anthropic.claude_code"
+	res := func(m pcommon.Map) {
+		m.PutStr("ynh.label.seat", "ryder")
+		m.PutStr("team", "docs")
+	}
+	attrs := func(m pcommon.Map) {
+		m.PutStr("ynh.label.seat", "ryder")                // a copy
+		m.PutStr("team", "record-only-value")              // same name, another value
+		m.PutStr("ynh.label.ticket", "record-only-ticket") // not on the resource
+	}
+
+	ld := plog.NewLogs()
+	rl := ld.ResourceLogs().AppendEmpty()
+	res(rl.Resource().Attributes())
+	sl := rl.ScopeLogs().AppendEmpty()
+	sl.Scope().SetName(scope)
+	attrs(sl.LogRecords().AppendEmpty().Attributes())
+	logs, err := plogotlp.NewExportRequestFromLogs(ld).MarshalProto()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	td := ptrace.NewTraces()
+	rs := td.ResourceSpans().AppendEmpty()
+	res(rs.Resource().Attributes())
+	ss := rs.ScopeSpans().AppendEmpty()
+	ss.Scope().SetName(scope)
+	sp := ss.Spans().AppendEmpty()
+	attrs(sp.Attributes())
+	attrs(sp.Events().AppendEmpty().Attributes())
+	attrs(sp.Links().AppendEmpty().Attributes())
+	traces, err := ptraceotlp.NewExportRequestFromTraces(td).MarshalProto()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	md := pmetric.NewMetrics()
+	rm := md.ResourceMetrics().AppendEmpty()
+	res(rm.Resource().Attributes())
+	sm := rm.ScopeMetrics().AppendEmpty()
+	sm.Scope().SetName(scope)
+	m := sm.Metrics().AppendEmpty()
+	m.SetName("claude_code.token.usage")
+	dp := m.SetEmptySum().DataPoints().AppendEmpty()
+	dp.SetIntValue(1)
+	attrs(dp.Attributes())
+	attrs(dp.Exemplars().AppendEmpty().FilteredAttributes())
+	metrics, err := pmetricotlp.NewExportRequestFromMetrics(md).MarshalProto()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for path, body := range map[string][]byte{"/v1/logs": logs, "/v1/traces": traces, "/v1/metrics": metrics} {
+		if resp := post(t, r.Endpoint()+path, "application/x-protobuf", body, false); resp.StatusCode != 200 {
+			t.Fatalf("%s: %d", path, resp.StatusCode)
+		}
+	}
+	stop()
+
+	// One log record, one span, event and link, one data point and exemplar.
+	got := r.Stats().Unknown
+	if len(got) != 2 || got["team"] != 6 || got["ynh.label.ticket"] != 6 {
+		t.Errorf("unknown = %v, want team and ynh.label.ticket 6 times each", got)
+	}
+	out := strings.Join(spoolLines(t, dir), "\n")
+	for _, gone := range []string{"record-only-value", "record-only-ticket"} {
+		if strings.Contains(out, gone) {
+			t.Errorf("%s reached the spool", gone)
+		}
+	}
+	// The label stays on each of the three resources and on no record.
+	if n := strings.Count(out, "ynh.label.seat"); n != 3 {
+		t.Errorf("ynh.label.seat is in the spool %d times, want 3", n)
+	}
+}
+
 // TestRelay_HoldsClaudeCodeToTheVerifiedNames: on a Claude Code record, a name that is not
 // verified, a raw error string and a structured value are dropped, while a verified name and the
 // error's kind are kept; another vendor's records lose the error string too, and keep the rest.
@@ -970,7 +1052,7 @@ func TestRelay_HoldsClaudeCodeToTheVerifiedNames(t *testing.T) {
 	m := pcommon.NewMap()
 	m.PutStr("tool_name", "Bash")
 	m.PutEmptyMap("agent.name").PutStr("unread", "x")
-	if n := s.verified(m); n != 1 || m.Len() != 1 {
+	if n := s.verified(m, pcommon.NewMap()); n != 1 || m.Len() != 1 {
 		t.Errorf("a structured value: dropped %d, left %v", n, m.AsRaw())
 	}
 }
@@ -1087,8 +1169,10 @@ func TestScrubber_ShellProgramName(t *testing.T) {
 }
 
 func TestNew_RefusesShellProgramResourceAttr(t *testing.T) {
-	if _, err := New(Config{Dir: t.TempDir(), ResourceAttrs: map[string]string{"bash_argv0": "git"}}); err == nil {
-		t.Error("accepted bash_argv0 as a stamped resource attribute")
+	for _, k := range []string{"bash_argv0", "ynr.shell.program"} {
+		if _, err := New(Config{Dir: t.TempDir(), ResourceAttrs: map[string]string{k: "git"}}); err == nil {
+			t.Errorf("accepted %s as a stamped resource attribute", k)
+		}
 	}
 }
 

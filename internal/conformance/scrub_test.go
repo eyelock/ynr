@@ -93,6 +93,11 @@ func TestScrubFailsAnUnscrubbedRelay(t *testing.T) {
 			t.Errorf("a leak of %s was not reported:\n%s", k, all)
 		}
 	}
+	for _, want := range []string{"keeps a sender's ynr.shell.program", "(ynr.shell.program make) did not reach", "keeps part of a command line"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("%q was not reported:\n%s", want, all)
+		}
+	}
 }
 
 // TestScrubFailsAnEmptySpool: a relay that writes nothing must not pass by having nothing to leak.

@@ -157,6 +157,29 @@ func TestQueryCountsAPartlyShippedFileOnce(t *testing.T) {
 func TestQueryCountsACompactedRecordStillInTheSpoolOnce(t *testing.T) {
 	root, storeURL, path := spoolQuery(t)
 	appendLines(t, path, aRun("0000000000000001"), fresh(aPoint))
+	countsOnceAfterCompaction(t, root, storeURL)
+}
+
+// TestQueryCountsACompactedRunRecordStillInTheSpoolOnce: a run folder's records are stamped from
+// its manifest too, and removing the collector id and received time reorders the resource's
+// attributes, so the identity must not depend on their order.
+func TestQueryCountsACompactedRunRecordStillInTheSpoolOnce(t *testing.T) {
+	root, storeURL, _ := spoolQuery(t)
+	for _, dir := range []string{filepath.Join(spool.RunsDir, "r1"), spool.ManifestsDir} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	appendLines(t, filepath.Join(root, spool.ManifestsDir, "r1.json"),
+		`{"run":"r1","lane":"github.com/example-org/cfg#lint","harness":"ynh-lint","focus":"tidy","item":"github.com/eyelock/ynh#77","step":"s3"}`)
+	appendLines(t, filepath.Join(root, spool.RunsDir, "r1", "ynh-1-0001"+spool.OpenSuffix), aRun("0000000000000001"), fresh(aPoint))
+	countsOnceAfterCompaction(t, root, storeURL)
+}
+
+// countsOnceAfterCompaction ships and compacts what is in the spool, loses the position so the
+// query reads it all from the spool again, and checks the answers have not changed.
+func countsOnceAfterCompaction(t *testing.T, root, storeURL string) {
+	t.Helper()
 	want := answers(t, root)
 	ship(t, root, storeURL)
 	r, err := store.OpenReader(storeURL)

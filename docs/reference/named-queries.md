@@ -3,6 +3,8 @@
 The questions `ynr query` and the dashboard ask. Each is written once, in DuckDB SQL, over the
 records. They need the full build. The list below is the catalogue in
 `internal/query/query.go`.
+What ynh records, and which of it may hold content, is set by ynh's
+[telemetry spec](https://github.com/eyelock/ynh/blob/develop/docs/spec/telemetry.md).
 
 ```
 ynr query <name> [argument] [--since <window>] [--until <time>] [--lane <id>] [--label key:value]... [--format text|json]
@@ -293,7 +295,7 @@ limit.
 | `model_s`, `tool_s`, `waiting_s` | Seconds in model requests, in tools and waiting for a person to allow a tool, summed over Claude Code's spans. They can overlap, so they can add up to more than the session. |
 | `vendor_telemetry` | `true` if anything from the vendor's own telemetry is recorded for the session, else `false`. |
 | `trace_id` | The trace, for [`trace`](#trace). |
-| `labels` | Its run labels, as `key:value` joined by commas. |
+| `labels` | Its run labels, as `key:value` joined by commas. An answer names at most 100 values of one key, the ones most of its sessions carry (ties by value); any other reads as `(other)`. `--label` still matches the recorded value. |
 
 A session that has not ended has one of these outcomes:
 
@@ -328,10 +330,10 @@ The seat is the harness name on ynh's records of the launch. A session reads `(u
   started before the lookback described above.
 
 The `seat` label is not used instead, although `labels` may show one. ynh passes a session's
-labels on, as `YNH_LABELS`, to the processes it starts, and an inherited label beats the launched
-harness's own manifest ([ynh #1249](https://github.com/eyelock/ynh/issues/1249)). So a launch made
-inside a seat's session carries that seat's label unless its own `--label` says otherwise, and
-falling back to it would count the launch as that seat.
+labels on, as `YNH_LABELS`, to the processes it starts. The launched harness's own manifest beats an
+inherited label ([spec 4.2](https://github.com/eyelock/ynh/blob/develop/docs/spec/telemetry.md#4-labels-on-a-delegate)), but a launch made inside a seat's
+session still carries that seat's label when its manifest sets none, and an older ynh let the
+inherited one win. So falling back to it could count the launch as that seat.
 
 ## session
 
@@ -357,7 +359,7 @@ its row in [`sessions`](#sessions). The answer is never cut.
 | `success` | `true` or `false`, where the record says. |
 | `tool_use_id` | The tool call (`tool_use_id`, else `call_id` or `gen_ai.tool.call.id`): the records of one call share it. |
 | `request_id` | The model request (`request_id`): a tool call's events carry the id of the request that asked for it. |
-| `program` | The first program of a shell call (`bash_argv0`), on the `claude_code.tool` span only: see [the program of a shell call](#the-program-of-a-shell-call). |
+| `program` | The program of a shell call (`ynr.shell.program`, else `bash_argv0`), on the `claude_code.tool` span only: see [the program of a shell call](#the-program-of-a-shell-call). |
 
 A column is empty where the record does not carry it. A skill or subagent name is only as good as what
 the vendor records ([ynh #1375](https://github.com/eyelock/ynh/issues/1375)).
@@ -379,15 +381,27 @@ the figures come from its `api_request` events, `input_tokens` does not include 
 ### The program of a shell call
 
 `program` is filled on a Claude Code `claude_code.tool` span, the one record that carries it, and
-empty on the call's other rows; join them by `tool_use_id`. It shows only a word on the list
-compiled into ynr
+empty on the call's other rows; join them by `tool_use_id`. It is `ynr.shell.program`, else
+`bash_argv0`, and shows only a word on the list compiled into ynr
 ([shellprog.go](../../internal/shellprog/shellprog.go)), whatever the stored record holds.
 
-- One name per call, the first program: `cd x && make` reads `cd`, and `sh -c` or `bash -c` read as
-  the shell.
-- A program outside the list is empty, the YN tools and termq among them, since Claude Code itself
-  sends `other` for them.
-- No subcommand: `git push` reads `git`.
+`bash_argv0` is the first program as Claude Code names it. `ynr.shell.program` is what `ynr relay`
+reads from the command line before it drops it, when Claude Code's tool details are on
+(`OTEL_LOG_TOOL_DETAILS=1`). The relay passes over comment lines, `NAME=value` steps and prefixes,
+and `cd` steps ended by `&&`, `;` or a newline, so `cd x && make` reads `make`. It reads `python3`
+as `python` and `pip3` as `pip`, and at most the first 4,096 bytes. It gives no value for what it
+cannot read with certainty, among them a substitution, a redirect before the program, a quoted
+program, a path, `env`, `sudo` and other wrappers, a compound command and `cd x || y`; the column
+then shows `bash_argv0`.
+
+- One name per call: `cd x && make && git push` reads `make`.
+- The name is the program the line names, not proof that it ran: if the `cd` fails, `make` does not.
+- An alias or a function with a listed name reads as that name.
+- `cd` can mean a lone `cd`, a line the relay could not read, or a session with tool details off.
+- Records from before the relay derived the name do not change: their `full_command` was never
+  stored.
+- A program outside the list is empty. No subcommand: `git push` reads `git`.
+- `sh -c` and `bash -c` read as the shell.
 - Codex, Copilot CLI and OpenCode leave it empty.
 
 ### What other vendors leave empty
@@ -477,8 +491,11 @@ first day it reports inside it. A column is empty when Claude Code reported noth
 ### subagents
 
 Requests, tokens, cost and request time by day, for each seat's main thread and each named subagent,
-from Claude Code's `api_request` events. This needs `OTEL_LOG_TOOL_DETAILS=1`, which `ynh run` sets:
-without it Claude Code does not name its subagents, and every request reads as `(main)`.
+from Claude Code's `api_request` events. Claude Code names its subagents only with
+`OTEL_LOG_TOOL_DETAILS=1`, which ynh sets only when the telemetry goes to a `ynr relay` that keeps
+content out (`ynr info` capabilities 0.2.0 or later), and `0` otherwise
+([spec 5.2.2](https://github.com/eyelock/ynh/blob/develop/docs/spec/telemetry.md#52-vendor-content-switches)). For a session recorded with `0`, every request
+reads as `(main)`, a subagent's among them.
 
 | Column | Meaning |
 |---|---|

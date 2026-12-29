@@ -174,7 +174,7 @@ func (k *checker) rule2() {
 			if r.Service() == k.f.Service {
 				named++
 			}
-			if r.Resource["conformance.marker"] != cp.run.Marker {
+			if r.Resource[markerKey] != cp.run.Marker {
 				noMarker++
 				if len(markerEv) < 3 {
 					markerEv = append(markerEv, fmt.Sprintf("%s lacks conformance.marker=%s from OTEL_RESOURCE_ATTRIBUTES", describe(r), cp.run.Marker))
@@ -200,6 +200,37 @@ func (k *checker) rule2() {
 		default:
 			k.pass(2, label, fmt.Sprintf("%d records carry service.name, service.version, service.instance.id and the operator's attributes", total))
 		}
+		k.sessionResource(cp)
+	}
+}
+
+// sessionResource is rule 2's other half: the tool merges YNR_RESOURCE_ATTRIBUTES, and
+// OTEL_RESOURCE_ATTRIBUTES wins for a key both carry.
+func (k *checker) sessionResource(cp captured) {
+	label := "session resource variable (" + cp.label + ")"
+	total, missing, won := 0, 0, 0
+	var ev []string
+	for _, r := range cp.c.Recs {
+		if k.other(r) {
+			continue
+		}
+		total++
+		if r.Resource[sessionKey] != cp.run.SessionMarker {
+			missing++
+			ev = append(ev, fmt.Sprintf("%s lacks %s=%s from YNR_RESOURCE_ATTRIBUTES", describe(r), sessionKey, cp.run.SessionMarker))
+		}
+		if r.Resource[markerKey] == cp.run.SessionMarker {
+			won++
+			ev = append(ev, fmt.Sprintf("%s has %s from YNR_RESOURCE_ATTRIBUTES, not from OTEL_RESOURCE_ATTRIBUTES", describe(r), markerKey))
+		}
+	}
+	switch {
+	case total == 0:
+		k.skip(2, label, "no records from the tool arrived there")
+	case missing > 0 || won > 0:
+		k.fail(2, label, fmt.Sprintf("YNR_RESOURCE_ATTRIBUTES: its attribute is missing from %d of %d record(s), and it won over OTEL_RESOURCE_ATTRIBUTES on %d", missing, total, won), ev...)
+	default:
+		k.pass(2, label, fmt.Sprintf("%d records carry the attributes of YNR_RESOURCE_ATTRIBUTES, and OTEL_RESOURCE_ATTRIBUTES wins for a shared key", total))
 	}
 }
 

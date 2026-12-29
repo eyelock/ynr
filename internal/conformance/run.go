@@ -49,6 +49,7 @@ type runOutcome struct {
 
 	TraceID, SpanID string // the TRACEPARENT the command was given
 	Marker          string // the OTEL_RESOURCE_ATTRIBUTES value it was given
+	SessionMarker   string // the YNR_RESOURCE_ATTRIBUTES value it was given
 
 	Spool, Endpoint *Capture
 	Stray           []string // spool-format files anywhere under the run's folder
@@ -77,7 +78,7 @@ func randHex(n int) string {
 // execRun runs the scenario's command once in the given way.
 func (s *sandbox) execRun(ctx context.Context, kind, command string) (*runOutcome, error) {
 	dir := filepath.Join(s.root, strings.ReplaceAll(kind, " ", "-"))
-	out := &runOutcome{Kind: kind, TraceID: randHex(16), SpanID: randHex(8), Marker: randHex(6)}
+	out := &runOutcome{Kind: kind, TraceID: randHex(16), SpanID: randHex(8), Marker: randHex(6), SessionMarker: randHex(6)}
 	spoolRoot := filepath.Join(dir, "spool")
 	writer := filepath.Join(spoolRoot, "services", s.service)
 	epRoot := filepath.Join(dir, "endpoint")
@@ -110,9 +111,12 @@ func (s *sandbox) execRun(ctx context.Context, kind, command string) (*runOutcom
 		"PATH":                     bin + string(os.PathListSeparator) + os.Getenv("PATH"),
 		"XDG_STATE_HOME":           state,
 		"TRACEPARENT":              "00-" + out.TraceID + "-" + out.SpanID + "-01",
-		"OTEL_RESOURCE_ATTRIBUTES": "conformance.marker=" + out.Marker,
-		"YNR_CONFORMANCE_ROOT":     s.invoked,
-		"YNM_HOME":                 s.memoryHome(), // a scratch memory store, never the operator's (rule 13)
+		"OTEL_RESOURCE_ATTRIBUTES": markerKey + "=" + out.Marker,
+		// The session resource variable (ADR-006): one key of its own, which must arrive, and
+		// the marker's key with another value, which must lose.
+		"YNR_RESOURCE_ATTRIBUTES": sessionKey + "=" + out.SessionMarker + "," + markerKey + "=" + out.SessionMarker,
+		"YNR_CONFORMANCE_ROOT":    s.invoked,
+		"YNM_HOME":                s.memoryHome(), // a scratch memory store, never the operator's (rule 13)
 	}
 	for k, v := range s.env {
 		env[k] = v
