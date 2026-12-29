@@ -3,6 +3,10 @@
 Status: draft (2026-10-05)
 Satisfies: FR-1, FR-2, FR-5, NFR-1, NFR-2, NFR-3, NFR-11, NFR-12, NFR-18, NFR-22
 
+**The normative text is ynh's [telemetry spec](https://github.com/eyelock/ynh/blob/develop/docs/spec/telemetry.md)** (Spec 8) for the contract ynh, ynf and ynr
+share: the destination order, the spool, the relay and the privacy rules. This ADR stays as the
+record of how the decisions were reached; where they differ, the spec wins. (Amended 2026-12-29.)
+
 ## Context
 
 Telemetry held in memory or sent to an endpoint is lost when a process dies, and the data most
@@ -79,7 +83,8 @@ into ynf's run capture (below).
    network, instead of to ynr (NFR-3). No YN tool sets these for itself, so this happens only
    when someone chooses it.
 2. `YNR_SPOOL` names a writer folder, or the laptop default (`$XDG_STATE_HOME/ynr/spool/local`)
-   exists: write to ynr's spool.
+   exists: write to ynr's spool. A relative `XDG_STATE_HOME` is ignored, by ynh and by
+   ynr's spool root alike ([spec 7.2](https://github.com/eyelock/ynh/blob/develop/docs/spec/telemetry.md#7-the-spool-and-relay-contract)).
 3. Otherwise: the SDK's no-op providers. Nothing is written and nothing fails (NFR-2).
 
 A long-lived process that found no spool checks again once a minute, so a ynm server started
@@ -166,8 +171,8 @@ relay has flushed (amended 2026-11-07: `ynh run` too, see "`ynh run` records eve
 
 | Vendor | Configured with |
 |---|---|
-| Claude Code | `CLAUDE_CODE_ENABLE_TELEMETRY=1`, `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER` and `OTEL_LOGS_EXPORTER` set to `otlp`, `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, `OTEL_EXPORTER_OTLP_ENDPOINT` set to the relay, `TRACEPARENT`, and `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1`, without which it sends no spans. Verified with Claude Code 2.1.289: its `claude_code.interaction` span joins `TRACEPARENT`, and with prompt logging off a prompt's text arrives as `<REDACTED>`. Prompt logging is never turned on. |
-| Codex | an `[otel]` block in a run-local copy of its `config.toml`, with the full signal path in the endpoint, since Codex is not configured through the environment. Whether it reads `TRACEPARENT` is unverified. |
+| Claude Code | `CLAUDE_CODE_ENABLE_TELEMETRY=1`, `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER` and `OTEL_LOGS_EXPORTER` set to `otlp`, `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, `OTEL_EXPORTER_OTLP_ENDPOINT` set to the relay, `TRACEPARENT`, and `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1`, without which it sends no spans. Every content switch is forced off; `OTEL_LOG_TOOL_DETAILS` is `1` only behind a relay that keeps content out, else `0` (below). Verified with Claude Code 2.1.289: its `claude_code.interaction` span joins `TRACEPARENT`, and with prompt logging off a prompt's text arrives as `<REDACTED>`. Prompt logging is never turned on. |
+| Codex | `-c` overrides of its `otel.*` settings on its command line, since Codex is not configured through the environment: traces and metrics go to the relay, each with its full signal path in the endpoint, and logs are off, because they carry `user.email`. (Amended 2026-12-29: ynh passes `-c`, not a copy of `config.toml`; verified with codex-cli 0.166.0, which also reads `TRACEPARENT`.) |
 
 **A Wheelhouse may have a standing relay.** Amended 2026-11-07. Seats start through `ynh run`, and
 the desk's delegates are sessions of their own (below), so a per-launch relay serves one seat and
@@ -189,9 +194,10 @@ it". Several Wheelhouses on one laptop share that folder and are told apart by t
 `ynh.label.wheelhouse`, never by provenance and never by a folder per Wheelhouse. A run label
 `wheelhouse:<name>`, which every harness in a Wheelhouse carries, becomes that resource attribute
 (decided 2026-11-02: general ynh labels, one attribute per key; the label rule is ADR-006 rule 10).
-`ynh run` appends it to the vendor's `OTEL_RESOURCE_ATTRIBUTES` and passes it to child processes
+`ynh run` passes it to child processes
 through `YNH_LABELS`, so the desk's subagents carry it too, and
-`ynr query --label wheelhouse:<name>` selects one Wheelhouse. This ADR states the design; the build is ynw-17g.14 to ynw-17g.19.
+`ynr query --label wheelhouse:<name>` selects one Wheelhouse. (How a label reaches a vendor's own
+records is under "A vendor's records join `ynh.session`".) This ADR states the design; the build is ynw-17g.14 to ynw-17g.19.
 
 **The Wheelhouse's standing relay holds the HMAC key.** ADR-006 rule 10 hashes account identifiers
 (`user.id`, `user.account_uuid`, `user.account_id`, `organization.id`) with a key, so the same
@@ -217,8 +223,7 @@ opencode) and a vendor's own telemetry only enriches it. In three parts:
    but `ynh.session` is still written, since ynh runs outside the sandbox.
 2. **Enrichment, the vendor's own telemetry.** Where the vendor can export telemetry, `ynh run`
    points it at a relay, wired as in the table above (for Claude Code, the same environment,
-   including `OTEL_LOG_TOOL_DETAILS=1`, without which it does not name its subagents; prompt
-   logging is never turned on). The relay is, by default, a per-launch `ynr relay` that `ynh run`
+   with `OTEL_LOG_TOOL_DETAILS` as below; prompt logging is never turned on). The relay is, by default, a per-launch `ynr relay` that `ynh run`
    starts and stops with the launch, switched like `ynh agent run`'s (`--telemetry-relay`,
    `YNH_TELEMETRY_RELAY`, `telemetry_relay` in ynh's configuration). When a standing relay
    endpoint is configured (a flag, an environment variable or ynh's configuration; loopback only,
@@ -234,8 +239,7 @@ inbound `TRACEPARENT`, so no single mechanism joins every vendor:
 
 1. `ynh run` always sets `TRACEPARENT` naming the `ynh.session` span. Codex honours it; interactive
    Claude Code does not; Copilot, OpenCode and Cursor are unchecked.
-2. `ynh run` always appends `ynh.session.id` to the vendor's `OTEL_RESOURCE_ATTRIBUTES`, beside the
-   labels. This works for any vendor that honours the standard variable. As a resource attribute it
+2. `ynh run` always appends `ynh.session.id` to the vendor's `OTEL_RESOURCE_ATTRIBUTES`. This works for any vendor that honours the standard variable. As a resource attribute it
    reaches the vendor's metrics, which ADR-006 rule 8 allows as its one named exception: one value
    per launch, dropped or rolled up by ynr before rollups.
 3. A per-launch relay stamps `ynh.session.id` on every record it receives (`ynr relay
@@ -244,14 +248,27 @@ inbound `TRACEPARENT`, so no single mechanism joins every vendor:
    belongs to, so only layers 1 and 2 apply to it: `ynr relay` refuses `--resource-attr` on a relay
    with a fixed `--listen` port.
 
+**Labels on vendor telemetry are not part of the contract** (amended 2026-12-29). A vendor's records
+are joined to their launch by `ynh.session.id`, and a consumer gets the launch's labels through that
+join; it must not depend on labels on the vendor's records. When `ynh run` points a vendor at a
+relay it does also append each validated label to the vendor's `OTEL_RESOURCE_ATTRIBUTES`, as built,
+and with no relay it appends none ([spec 7.6](https://github.com/eyelock/ynh/blob/develop/docs/spec/telemetry.md#7-the-spool-and-relay-contract)).
+
 The `ynh run` wiring, the environment list, the space behaviour (`OTEL_RESOURCE_ATTRIBUTES` is
 percent-encoded and without spaces, since one space makes Claude Code drop every key) and the
 subagent names were verified with Claude Code 2.1.316, as the per-run table above is for 2.1.289.
 A seat that `ynh run` launched is named by those resource attributes and by `ynh.session`; a
 subagent of the desk is named by Claude Code's own `agent.name` and subagent type, which
-`OTEL_LOG_TOOL_DETAILS=1` provides. `OTEL_LOG_TOOL_DETAILS=1` also puts tool inputs on the
-records, so it is only safe behind the relay's strip list and hashing of account identifiers
-(ADR-006 rule 10), which is why the endpoint must be a relay, never an arbitrary collector.
+`OTEL_LOG_TOOL_DETAILS=1` provides.
+
+**`OTEL_LOG_TOOL_DETAILS` is `1` only behind a relay that keeps content out** (decided 2026-12-19,
+amended 2026-12-23; [spec 5.2.2](https://github.com/eyelock/ynh/blob/develop/docs/spec/telemetry.md#52-vendor-content-switches)). It also logs tool inputs and
+error strings, so ynh sets it to `1` only when Claude Code's telemetry goes to a `ynr relay` that
+says, with `ynr info` capabilities 0.2.0 or later, that it holds Claude Code's records to verified
+attribute names and drops raw error strings (ADR-006 rule 10): the capabilities of the `ynr` ynh
+starts for a per-launch relay, or of the running relay at a standing endpoint. Otherwise ynh sets
+`0`, Claude Code does not name its subagents, and `ynr query subagents` reads every request as
+`(main)`.
 
 **The relay's settings stay with the vendor.** Claude Code does not pass its `OTEL_*` settings to
 the processes it starts, so an MCP server the agent launches over stdio, such as ynm, does not see
@@ -339,3 +356,7 @@ turns nothing on.
   ynw-j4a7, option B; ynw-8w20). Layers 2 and 3 say so.
 - 2026-12-24: the writers keep `local/` and `factory/` within a limit for each service, with no
   reader running ([ynr #232](https://github.com/eyelock/ynr/issues/232)).
+- 2026-12-29: ynh's [telemetry spec](https://github.com/eyelock/ynh/blob/develop/docs/spec/telemetry.md) is the normative text for the shared contract. Codex is
+  wired with `-c` overrides; vendor telemetry is joined to a run by `ynh.session.id`, not by labels;
+  `OTEL_LOG_TOOL_DETAILS` is `1` only behind a relay that keeps content out; a relative
+  `XDG_STATE_HOME` is ignored ([ynr #208](https://github.com/eyelock/ynr/issues/208)).

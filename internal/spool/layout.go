@@ -48,9 +48,10 @@ var namePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 func ValidName(s string) bool { return namePattern.MatchString(s) }
 
 // DefaultRoot is $XDG_STATE_HOME/ynr/spool, or ~/.local/state/ynr/spool when XDG_STATE_HOME is
-// unset.
+// unset or relative: ynh ignores a relative one when it writes the spool (its telemetry spec
+// 7.2), so ynr must look in the same place.
 func DefaultRoot() (string, error) {
-	if d := os.Getenv("XDG_STATE_HOME"); d != "" {
+	if d := os.Getenv("XDG_STATE_HOME"); filepath.IsAbs(d) {
 		return filepath.Join(d, "ynr", "spool"), nil
 	}
 	home, err := os.UserHomeDir()
