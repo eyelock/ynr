@@ -19,7 +19,11 @@ ynr doctor       # why records are not arriving. Only reads.
 ynr init         # make the spool, so tools record with no ynr serve
 ```
 
-There is no per-command help. Run `ynr --help` alone and read the whole text.
+`ynr <command> --help` (or `-h`) lists one command's flags and their defaults, for `info`,
+`init`, `doctor`, `serve`, `central`, `relay`, `tail`, `conformance`, `telemetry registry`
+and `query <name>`. It prints to stderr and exits 2, which is not a failure. `ynr query
+--help` lists the named queries and exits 0. `ynr version` and `ynr telemetry` take no help
+flag. For what the commands do and the environment fallbacks, read the whole of `ynr --help`.
 `ynr doctor` exits 1 on any `warn` or `fail`, including harmless ones such as a
 `ynr serve` that stopped in the last 7 days. Read each line, not just the exit code.
 
