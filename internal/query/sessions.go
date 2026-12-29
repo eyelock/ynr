@@ -102,6 +102,19 @@ WITH sp AS MATERIALIZED (
   SELECT sid, k.* EXCLUDE (sid, lane, labels), coalesce(k.lane, n.lane) AS lane, coalesce(k.labels, n.labels) AS labels,
          greatest(k.started, k.ended, n.last_record) AS last_seen, coalesce(n.vendor_telemetry, false) AS vendor_telemetry
   FROM known k FULL JOIN seen n USING (sid)
+), answered AS (
+  SELECT * FROM state
+  WHERE last_seen >= $since AND ($lane = '' OR lane = $lane) AND labels_match(labels, $labels)
+), pairs AS (
+  SELECT sid, e.key AS k, e.value AS v
+  FROM (SELECT sid, unnest(map_entries(labels)) AS e FROM answered)
+), ranked AS (
+  SELECT k, v, row_number() OVER (PARTITION BY k ORDER BY count(*) DESC, v) AS n
+  FROM pairs GROUP BY k, v
+), shown AS (
+  SELECT p.sid, string_agg(p.k || ':' || CASE WHEN r.n > %d THEN '%s' ELSE p.v END, ',' ORDER BY p.k || ':' || p.v) AS labels
+  FROM pairs p JOIN ranked r USING (k, v)
+  GROUP BY p.sid
 )
 SELECT st.sid AS session, coalesce(st.seat, '(unknown)') AS seat, st.parent, p.seat AS parent_seat, st.vendor, st.focus, st.item, st.lane,
        st.started, st.ended, st.last_seen,
@@ -113,14 +126,14 @@ SELECT st.sid AS session, coalesce(st.seat, '(unknown)') AS seat, st.parent, p.s
        u.requests, u.input_tokens, u.output_tokens, round(u.cost_usd, 4) AS cost_usd,
        round(t.model_ms / 1000, 1) AS model_s, round(t.tool_ms / 1000, 1) AS tool_s, round(t.waiting_ms / 1000, 1) AS waiting_s,
        st.vendor_telemetry, st.trace_id,
-       array_to_string(list_sort(list_transform(map_entries(st.labels), lambda e: e.key || ':' || e.value)), ',') AS labels
-FROM state st
+       CASE WHEN st.labels IS NOT NULL THEN coalesce(l.labels, '') END AS labels
+FROM answered st
 LEFT JOIN known p ON p.sid = st.parent
 LEFT JOIN used u ON u.sid = st.sid
 LEFT JOIN spent t ON t.sid = st.sid
-WHERE st.last_seen >= $since AND ($lane = '' OR st.lane = $lane) AND labels_match(st.labels, $labels)
+LEFT JOIN shown l ON l.sid = st.sid
 ORDER BY coalesce(st.started, st.last_seen) DESC, st.sid`,
-	OutcomeNoTelemetry, int(QuietAfter.Seconds()), OutcomeStale, OutcomeOpen)
+	labelValueCap, LabelOther, OutcomeNoTelemetry, int(QuietAfter.Seconds()), OutcomeStale, OutcomeOpen)
 
 var sessionsQuery = Query{
 	Name:     "sessions",
