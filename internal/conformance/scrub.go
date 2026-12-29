@@ -44,7 +44,8 @@ var scrubProgram = regexp.MustCompile(`"key"\s*:\s*"bash_argv0"\s*,\s*"value"\s*
 var scrubDerived = regexp.MustCompile(`"key"\s*:\s*"ynr\.shell\.program"\s*,\s*"value"\s*:\s*\{\s*"stringValue"\s*:\s*"make"`)
 
 // scrubForged is a listed name the fixture sends as ynr.shell.program, which only the relay may
-// set and which no span of the fixture derives.
+// set and which no span of the fixture derives. It must be sent outside Claude Code's records:
+// their allow-list drops the attribute whether or not the relay drops a sender's.
 var scrubForged = regexp.MustCompile(`"key"\s*:\s*"ynr\.shell\.program"\s*,\s*"value"\s*:\s*\{\s*"stringValue"\s*:\s*"rm"`)
 
 // scrubContent are the keys that carry content (ynh telemetry spec 5.1.1: prompts and task text,
@@ -150,8 +151,8 @@ func newScrubFixture() (*scrubFixture, error) {
 		for _, k := range scrubAccountIDs {
 			m.PutStr(k, f.raw[k])
 		}
-		m.PutStr("ynr.shell.program", secret) // only the relay sets it
-		m.PutStr("tool_name", "Bash")         // not scrubbed: proves the fixture reached the spool
+		m.PutStr("ynr.shell.program", "rm") // only the relay sets it, so a listed word goes too
+		m.PutStr("tool_name", "Bash")       // not scrubbed: proves the fixture reached the spool
 	}
 	claude := func(m pcommon.Map) {
 		leaky(m)
@@ -159,7 +160,11 @@ func newScrubFixture() (*scrubFixture, error) {
 		m.PutStr("error", f.failure)
 		m.PutStr("tool_use_id", f.verified)
 		m.PutStr("full_command", secret+" --token x")
-		m.PutStr("ynr.shell.program", "rm")
+	}
+	// forgedSecret is a vendor map whose forged ynr.shell.program is not a listed word.
+	forgedSecret := func(m pcommon.Map) {
+		leaky(m)
+		m.PutStr("ynr.shell.program", secret)
 	}
 	td := ptrace.NewTraces()
 	rs := td.ResourceSpans().AppendEmpty()
@@ -174,8 +179,8 @@ func newScrubFixture() (*scrubFixture, error) {
 	sp.Status().SetMessage(f.content)
 	leaky(ss.Scope().Attributes())
 	leaky(sp.Attributes())
-	leaky(sp.Events().AppendEmpty().Attributes())
-	leaky(sp.Links().AppendEmpty().Attributes())
+	forgedSecret(sp.Events().AppendEmpty().Attributes())
+	forgedSecret(sp.Links().AppendEmpty().Attributes())
 	cs := rs.ScopeSpans().AppendEmpty()
 	cs.Scope().SetName(claudeScopeName)
 	csp := cs.Spans().AppendEmpty()
@@ -221,7 +226,7 @@ func newScrubFixture() (*scrubFixture, error) {
 	m.SetName("vendor.tokens")
 	dp := m.SetEmptySum().DataPoints().AppendEmpty()
 	leaky(dp.Attributes())
-	leaky(dp.Exemplars().AppendEmpty().FilteredAttributes())
+	forgedSecret(dp.Exemplars().AppendEmpty().FilteredAttributes())
 	cm := rm.ScopeMetrics().AppendEmpty()
 	cm.Scope().SetName(claudeScopeName)
 	c := cm.Metrics().AppendEmpty()
@@ -395,6 +400,6 @@ func (k *checker) scrub() {
 	case len(k.scrubbed.leaks) > 0:
 		k.fail(10, name, fmt.Sprintf("%d scrubbed value(s) reached the spool through the relay", len(k.scrubbed.leaks)), k.scrubbed.leaks...)
 	default:
-		k.pass(10, name, fmt.Sprintf("a fixture carrying cwd, host.name, user.email, tool_input, tool_parameters, content (prompts, tool input and output, error text, file paths, log bodies, status messages) and the four account ids, and Claude Code records carrying an unverified attribute, a raw error string, command lines, unlisted program names and a forged ynr.shell.program, went through the relay: %d spool lines, none holding them raw, a listed program name kept and one derived from a command line", k.scrubbed.lines))
+		k.pass(10, name, fmt.Sprintf("a fixture carrying cwd, host.name, user.email, tool_input, tool_parameters, content (prompts, tool input and output, error text, file paths, log bodies, status messages), the four account ids and a forged ynr.shell.program, and Claude Code records carrying an unverified attribute, a raw error string, command lines and unlisted program names, went through the relay: %d spool lines, none holding them raw, a listed program name kept and one derived from a command line", k.scrubbed.lines))
 	}
 }

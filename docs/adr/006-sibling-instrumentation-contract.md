@@ -71,8 +71,8 @@ tool.
     error message text and file paths, empties span status messages, and empties log bodies that
     are not the event name ([CLI reference](../reference/cli.md#ynr-relay)).
     `ynr conformance` checks this: rule 10's scrub check sends a fixture of vendor records carrying
-    these keys and content, and Claude Code records with an unverified attribute, a raw error string,
-    command lines, unlisted program names and a forged `ynr.shell.program`, through the relay and
+    these keys, content and a forged `ynr.shell.program`, and Claude Code records with an unverified
+    attribute, a raw error string, command lines and unlisted program names, through the relay and
     fails if any reaches the spool raw, or if a listed program name, or the one derived from a
     command line, does not.
 
