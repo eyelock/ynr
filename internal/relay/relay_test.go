@@ -1169,8 +1169,10 @@ func TestScrubber_ShellProgramName(t *testing.T) {
 }
 
 func TestNew_RefusesShellProgramResourceAttr(t *testing.T) {
-	if _, err := New(Config{Dir: t.TempDir(), ResourceAttrs: map[string]string{"bash_argv0": "git"}}); err == nil {
-		t.Error("accepted bash_argv0 as a stamped resource attribute")
+	for _, k := range []string{"bash_argv0", "ynr.shell.program"} {
+		if _, err := New(Config{Dir: t.TempDir(), ResourceAttrs: map[string]string{k: "git"}}); err == nil {
+			t.Errorf("accepted %s as a stamped resource attribute", k)
+		}
 	}
 }
 

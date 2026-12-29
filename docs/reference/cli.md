@@ -296,7 +296,13 @@ the scope, a span, a span event or link, a data point or exemplar, or a log reco
 - `bash_argv0`, the program a Claude Code shell call ran, unless its whole value is a word on the
   list compiled into ynr
   ([shellprog.go](../../internal/shellprog/shellprog.go)); `full_command` and the other content
-  attributes (`prompt`, `response` and the like) are dropped whole.
+  attributes (`prompt`, `response` and the like) are dropped whole;
+- `ynr.shell.program`, which only the relay sets: a sender's is dropped whatever its value.
+
+Before it drops `full_command` from a Claude Code `claude_code.tool` span, the relay reads which
+program the command names and adds it to the span as `ynr.shell.program`, only when it is a word on
+the same list ([what it reads](named-queries.md#the-program-of-a-shell-call)). It needs Claude
+Code's tool details (`OTEL_LOG_TOOL_DETAILS=1`), without which there is no `full_command`.
 
 A list holding such a value is dropped whole; inside a map value, just the offending keys go.
 `user.name`, which ADR-002 uses for a person's host-qualified handle, is kept until ADR-006

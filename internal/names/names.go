@@ -14,6 +14,8 @@ const (
 	AttrCollectorInstance = "ynr.collector.instance"
 	// When ynr received the record, as an RFC 3339 time in UTC; stamped by ynr and never taken from the record (ADR-005).
 	AttrReceivedAt = "ynr.received_at"
+	// The program a Claude Code shell call names, on the claude_code.tool span, derived by ynr relay from the command line it strips and kept only when it is a word on ynr's own list (ADR-006 rule 10).
+	AttrShellProgram = "ynr.shell.program"
 	// Set only when ynr has no learned registry for the record's service.name and service.version (ADR-007); the record is kept.
 	AttrRegistry = "ynr.registry"
 	// A name a record used that its tool's registry does not declare, as named in the ynr.registry.unknown_names warning log line; capped.

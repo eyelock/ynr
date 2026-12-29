@@ -72,8 +72,9 @@ tool.
     are not the event name ([CLI reference](../reference/cli.md#ynr-relay)).
     `ynr conformance` checks this: rule 10's scrub check sends a fixture of vendor records carrying
     these keys and content, and Claude Code records with an unverified attribute, a raw error string,
-    a command line and unlisted program names, through the relay and fails if any reaches the spool
-    raw, or if a listed program name does not.
+    command lines, unlisted program names and a forged `ynr.shell.program`, through the relay and
+    fails if any reaches the spool raw, or if a listed program name, or the one derived from a
+    command line, does not.
 
     - **OpenCode is held to an allow-list** (amended 2026-12-22). Nearly all it sends holds paths
       under the home folder, and one log record holds the command line, prompt included, so a strip
@@ -94,7 +95,12 @@ tool.
       `npm`, ...), and drops it otherwise, so nothing but one of those words can reach the spool
       through it. The rule holds for the attribute on any record from any vendor. The list is
       ynr's own and does not rely on the vendor's. `tool_input`, `tool_parameters` and
-      `full_command` are still stripped whole, and nothing is derived from them.
+      `full_command` are still stripped whole. One value is derived from `full_command` first: on a
+      `claude_code.tool` span in a Claude Code scope the relay reads which program the command names,
+      after any leading `cd`, assignment or comment, and writes it to `ynr.shell.program` only when
+      it is a word on the same list. It reads that value from the top-level `full_command` string
+      and nothing else, and when it cannot read the command with certainty it writes nothing. It
+      drops an incoming `ynr.shell.program`, whatever its value, on any record from any vendor.
     - **Account ids are kept only as a keyed one-way hash.** `user.id`, `user.account_uuid`,
       `user.account_id` and `organization.id` are replaced by their HMAC-SHA-256 under
       one fixed secret key per Wheelhouse, held by the Wheelhouse's standing relay, so the same
@@ -331,3 +337,7 @@ child processes received. "Both" means both variables arrived unchanged; "`YNR_`
 - 2026-12-29: ynh's [telemetry spec](https://github.com/eyelock/ynh/blob/develop/docs/spec/telemetry.md) is the normative text for the shared contract, and ynr
   folds label values past the cap of 100 per key into `(other)`
   ([ynr #208](https://github.com/eyelock/ynr/issues/208)).
+- 2026-12-29: rule 10's relay derives one value from `full_command` before it strips it: the program
+  a shell call names, as `ynr.shell.program`, from the same list, which gains `ynh`, `ynm`, `ynf`,
+  `ynr`, `termq` and `bd` ([ynr #242](https://github.com/eyelock/ynr/issues/242)). Until then
+  nothing was derived from the stripped tool details.

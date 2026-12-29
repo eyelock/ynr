@@ -4,9 +4,13 @@ package query
 
 import (
 	"bufio"
+	"bytes"
+	"compress/gzip"
+	"context"
 	"fmt"
 	"math"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -178,4 +182,70 @@ func TestSessionProgramFromClaudeCode(t *testing.T) {
 	if got, want := strings.Join(named, ","), "claude_code.tool|toolu_03|git"; got != want {
 		t.Errorf("rows with a program = %q, want %q", got, want)
 	}
+}
+
+// The program ynr derived wins over the vendor's bash_argv0, which shows without it, and a stored
+// value that is not on the list shows as nothing, whether the records are still in the spool or
+// already in the store.
+func TestSessionPrefersTheDerivedProgram(t *testing.T) {
+	at := now.Add(-time.Hour)
+	const trace = "0000000000000000000000000000beef"
+	var spans []span
+	for i, c := range []struct{ id, derived, argv0 string }{
+		{"call_1", "make", "cd"}, {"call_2", "", "git"}, {"call_3", "zzunlisted", "cd"},
+		{"call_4", "zzunlisted", "zzunlisted"}, {"call_5", "ynm", ""},
+	} {
+		attrs := map[string]any{"tool_name": "Bash", "tool_use_id": c.id}
+		if c.derived != "" {
+			attrs["ynr.shell.program"] = c.derived
+		}
+		if c.argv0 != "" {
+			attrs["bash_argv0"] = c.argv0
+		}
+		spans = append(spans, span{trace: trace, id: fmt.Sprintf("%016d", i+1), name: "claude_code.tool",
+			start: at.Add(time.Duration(i) * time.Second), res: map[string]any{"ynh.session.id": deskID}, attrs: attrs})
+	}
+	line := traceLine(t, spans...)
+	want := "call_1=make,call_2=git,call_3=cd,call_4=<nil>,call_5=ynm"
+	got := func(res *Result) string {
+		var out []string
+		for _, m := range records(res) {
+			out = append(out, fmt.Sprintf("%v=%v", m["tool_use_id"], m["program"]))
+		}
+		return strings.Join(out, ",")
+	}
+
+	t.Run("store", func(t *testing.T) {
+		r := openStore(t)
+		ship(t, r, store.Traces, at, "local.a", line)
+		if g := got(run(t, r, "session", Params{Arg: deskID})); g != want {
+			t.Errorf("programs = %s, want %s", g, want)
+		}
+	})
+	t.Run("spool", func(t *testing.T) {
+		var buf bytes.Buffer
+		zw := gzip.NewWriter(&buf)
+		_, _ = zw.Write(append(line, '\n'))
+		if err := zw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		batch := filepath.Join(t.TempDir(), "spool.jsonl.gz")
+		if err := os.WriteFile(batch, buf.Bytes(), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		spooled := func(context.Context, []string, time.Time, string) (Unshipped, func(), error) {
+			return Unshipped{Batches: map[string][]string{store.Traces: {batch}}, Received: at}, func() {}, nil
+		}
+		q, ok := Lookup("session")
+		if !ok {
+			t.Fatal("no query session")
+		}
+		res, err := RunWith(context.Background(), openStore(t), spooled, q, Params{Arg: deskID, Since: at.Add(-time.Hour), Until: now})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if g := got(res); g != want {
+			t.Errorf("programs = %s, want %s", g, want)
+		}
+	})
 }

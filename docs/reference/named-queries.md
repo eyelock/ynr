@@ -359,7 +359,7 @@ its row in [`sessions`](#sessions). The answer is never cut.
 | `success` | `true` or `false`, where the record says. |
 | `tool_use_id` | The tool call (`tool_use_id`, else `call_id` or `gen_ai.tool.call.id`): the records of one call share it. |
 | `request_id` | The model request (`request_id`): a tool call's events carry the id of the request that asked for it. |
-| `program` | The first program of a shell call (`bash_argv0`), on the `claude_code.tool` span only: see [the program of a shell call](#the-program-of-a-shell-call). |
+| `program` | The program of a shell call (`ynr.shell.program`, else `bash_argv0`), on the `claude_code.tool` span only: see [the program of a shell call](#the-program-of-a-shell-call). |
 
 A column is empty where the record does not carry it. A skill or subagent name is only as good as what
 the vendor records ([ynh #1375](https://github.com/eyelock/ynh/issues/1375)).
@@ -381,15 +381,27 @@ the figures come from its `api_request` events, `input_tokens` does not include 
 ### The program of a shell call
 
 `program` is filled on a Claude Code `claude_code.tool` span, the one record that carries it, and
-empty on the call's other rows; join them by `tool_use_id`. It shows only a word on the list
-compiled into ynr
+empty on the call's other rows; join them by `tool_use_id`. It is `ynr.shell.program`, else
+`bash_argv0`, and shows only a word on the list compiled into ynr
 ([shellprog.go](../../internal/shellprog/shellprog.go)), whatever the stored record holds.
 
-- One name per call, the first program: `cd x && make` reads `cd`, and `sh -c` or `bash -c` read as
-  the shell.
-- A program outside the list is empty, the YN tools and termq among them, since Claude Code itself
-  sends `other` for them.
-- No subcommand: `git push` reads `git`.
+`bash_argv0` is the first program as Claude Code names it. `ynr.shell.program` is what `ynr relay`
+reads from the command line before it drops it, when Claude Code's tool details are on
+(`OTEL_LOG_TOOL_DETAILS=1`). The relay passes over comment lines, `NAME=value` steps and prefixes,
+and `cd` steps ended by `&&`, `;` or a newline, so `cd x && make` reads `make`. It reads `python3`
+as `python` and `pip3` as `pip`, and at most the first 4,096 bytes. It gives no value for what it
+cannot read with certainty, among them a substitution, a redirect before the program, a quoted
+program, a path, `env`, `sudo` and other wrappers, a compound command and `cd x || y`; the column
+then shows `bash_argv0`.
+
+- One name per call: `cd x && make && git push` reads `make`.
+- The name is the program the line names, not proof that it ran: if the `cd` fails, `make` does not.
+- An alias or a function with a listed name reads as that name.
+- `cd` can mean a lone `cd`, a line the relay could not read, or a session with tool details off.
+- Records from before the relay derived the name do not change: their `full_command` was never
+  stored.
+- A program outside the list is empty. No subcommand: `git push` reads `git`.
+- `sh -c` and `bash -c` read as the shell.
 - Codex, Copilot CLI and OpenCode leave it empty.
 
 ### What other vendors leave empty
