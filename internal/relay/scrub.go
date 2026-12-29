@@ -110,12 +110,18 @@ type scrubber struct {
 // ClaudeCodeAttributes, and returns how many it dropped. A name that is not on the list is counted
 // by name, never value, then dropped; so is a value that is not a scalar or a
 // list of scalars, which would carry names nobody has read.
-func (s *scrubber) verified(m pcommon.Map) int {
+//
+// res is the record's own scrubbed resource. Claude Code copies resource attributes, run labels
+// among them, onto every record, so a name that res holds with the same value is such a copy: it
+// is dropped like any unlisted name, but not counted, as the resource still carries it.
+func (s *scrubber) verified(m, res pcommon.Map) int {
 	n := 0
 	m.RemoveIf(func(k string, v pcommon.Value) bool {
 		known := ClaudeCodeAttributes[k]
 		if !known {
-			s.unknown.add(k)
+			if rv, ok := res.Get(k); !ok || !rv.Equal(v) {
+				s.unknown.add(k)
+			}
 		}
 		if known && scalars(v) {
 			return false
@@ -187,11 +193,11 @@ func (s *scrubber) attrs(m pcommon.Map) int {
 }
 
 // record scrubs the attributes of one record (not a resource or a scope), holding Claude Code's to
-// the verified list as well.
-func (s *scrubber) record(m pcommon.Map, claude bool) int {
+// the verified list as well. res is the record's resource, already scrubbed.
+func (s *scrubber) record(m, res pcommon.Map, claude bool) int {
 	n := s.attrs(m)
 	if claude {
-		n += s.verified(m)
+		n += s.verified(m, res)
 	}
 	return n
 }
@@ -219,17 +225,18 @@ func (s *scrubber) drop(v pcommon.Value, n *int) bool {
 func (s *scrubber) traces(td ptrace.Traces) int {
 	n := 0
 	for _, rs := range td.ResourceSpans().All() {
-		n += s.attrs(rs.Resource().Attributes())
+		res := rs.Resource().Attributes()
+		n += s.attrs(res)
 		for _, ss := range rs.ScopeSpans().All() {
 			n += s.attrs(ss.Scope().Attributes())
 			claude := claudeScope(ss.Scope().Name())
 			for _, sp := range ss.Spans().All() {
-				n += s.record(sp.Attributes(), claude)
+				n += s.record(sp.Attributes(), res, claude)
 				for _, ev := range sp.Events().All() {
-					n += s.record(ev.Attributes(), claude)
+					n += s.record(ev.Attributes(), res, claude)
 				}
 				for _, l := range sp.Links().All() {
-					n += s.record(l.Attributes(), claude)
+					n += s.record(l.Attributes(), res, claude)
 				}
 				// The message of a failed span is free text, an error string.
 				sp.Status().SetMessage("")
@@ -242,12 +249,13 @@ func (s *scrubber) traces(td ptrace.Traces) int {
 func (s *scrubber) logs(ld plog.Logs) int {
 	n := 0
 	for _, rl := range ld.ResourceLogs().All() {
-		n += s.attrs(rl.Resource().Attributes())
+		res := rl.Resource().Attributes()
+		n += s.attrs(res)
 		for _, sl := range rl.ScopeLogs().All() {
 			n += s.attrs(sl.Scope().Attributes())
 			claude := claudeScope(sl.Scope().Name())
 			for _, lr := range sl.LogRecords().All() {
-				n += s.record(lr.Attributes(), claude)
+				n += s.record(lr.Attributes(), res, claude)
 				scrubBody(lr)
 			}
 		}
@@ -279,24 +287,25 @@ func scrubBody(lr plog.LogRecord) {
 func (s *scrubber) metrics(md pmetric.Metrics) int {
 	n := 0
 	for _, rm := range md.ResourceMetrics().All() {
-		n += s.attrs(rm.Resource().Attributes())
+		res := rm.Resource().Attributes()
+		n += s.attrs(res)
 		for _, sm := range rm.ScopeMetrics().All() {
 			n += s.attrs(sm.Scope().Attributes())
 			claude := claudeScope(sm.Scope().Name())
 			for _, m := range sm.Metrics().All() {
-				n += s.metric(m, claude)
+				n += s.metric(m, res, claude)
 			}
 		}
 	}
 	return n
 }
 
-func (s *scrubber) metric(m pmetric.Metric, claude bool) int {
+func (s *scrubber) metric(m pmetric.Metric, res pcommon.Map, claude bool) int {
 	n := 0
-	point := func(a pcommon.Map) { n += s.record(a, claude) }
+	point := func(a pcommon.Map) { n += s.record(a, res, claude) }
 	exemplars := func(es pmetric.ExemplarSlice) {
 		for _, e := range es.All() {
-			n += s.record(e.FilteredAttributes(), claude)
+			n += s.record(e.FilteredAttributes(), res, claude)
 		}
 	}
 	switch m.Type() {

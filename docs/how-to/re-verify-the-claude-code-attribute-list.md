@@ -2,7 +2,8 @@
 
 Check which attribute names a Claude Code version exports, and move the pinned version when you
 mean to. The repository pins a Claude Code version and the names verified on it. `ynr relay` keeps
-only those names on Claude Code's records, counts the ones it drops, and
+only those names on Claude Code's records, counts the ones it drops (except copies of the record's
+resource, such as run labels), and
 [`ynr doctor`](diagnose-with-doctor.md) reports them.
 
 Run this when `ynr doctor` shows a `vendor` warning, or before you move to a newer Claude Code.
