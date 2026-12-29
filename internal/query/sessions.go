@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/eyelock/ynr/internal/names"
 	"github.com/eyelock/ynr/internal/shellprog"
 	"github.com/eyelock/ynr/internal/store"
 )
@@ -197,8 +198,10 @@ WITH want AS (SELECT replace(lower($arg), '-', '') AS sid), recs AS (
          coalesce(attr(attributes, 'tool_use_id'), attr(attributes, 'call_id'), attr(attributes, 'gen_ai.tool.call.id')) AS tool_use_id,
          attr(attributes, 'request_id') AS request_id,
          -- Held to the list again here: stored records and older relays can hold other values.
-         CASE WHEN record = 'span' AND name = 'claude_code.tool' AND attr(attributes, 'bash_argv0') IN (` + shellProgramsSQL + `)
-              THEN attr(attributes, 'bash_argv0') END AS program
+         CASE WHEN record = 'span' AND name = 'claude_code.tool' THEN coalesce(
+                CASE WHEN attr(attributes, '` + names.AttrShellProgram + `') IN (` + shellProgramsSQL + `) THEN attr(attributes, '` + names.AttrShellProgram + `') END,
+                CASE WHEN attr(attributes, '` + shellprog.Attribute + `') IN (` + shellProgramsSQL + `) THEN attr(attributes, '` + shellprog.Attribute + `') END)
+         END AS program
   FROM mine
 ), used AS (
   SELECT *,

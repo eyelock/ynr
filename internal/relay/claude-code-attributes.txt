@@ -16,7 +16,8 @@
 # tool_parameters are on the list and are stripped by the relay (Stripped in scrub.go). So are the
 # names that carry content (user_prompt, prompt_text, prompt, response, llm_request.context,
 # full_command, gen_ai.tool.definitions). bash_argv0, a shell call's program name, is kept only when
-# its value is on ynr's own list (internal/shellprog). error, which holds raw error strings, is on
+# its value is on ynr's own list (internal/shellprog). From full_command the relay first derives
+# ynr.shell.program, ynr's own name, which is not on this list: an incoming one is dropped. error, which holds raw error strings, is on
 # the list and is stripped too.
 #
 # Move ClaudeCodePin and this file together when the pin moves.

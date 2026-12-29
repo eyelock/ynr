@@ -39,6 +39,15 @@ var scrubDropped = []string{
 // bash_argv0 does not pass.
 var scrubProgram = regexp.MustCompile(`"key"\s*:\s*"bash_argv0"\s*,\s*"value"\s*:\s*\{\s*"stringValue"\s*:\s*"git"`)
 
+// scrubDerived is the program the relay must derive from the fixture's "cd <secret> && make", so a
+// relay that derives nothing does not pass. No other span of the fixture names make.
+var scrubDerived = regexp.MustCompile(`"key"\s*:\s*"ynr\.shell\.program"\s*,\s*"value"\s*:\s*\{\s*"stringValue"\s*:\s*"make"`)
+
+// scrubForged is a listed name the fixture sends as ynr.shell.program, which only the relay may
+// set and which no span of the fixture derives. It must be sent outside Claude Code's records:
+// their allow-list drops the attribute whether or not the relay drops a sender's.
+var scrubForged = regexp.MustCompile(`"key"\s*:\s*"ynr\.shell\.program"\s*,\s*"value"\s*:\s*\{\s*"stringValue"\s*:\s*"rm"`)
+
 // scrubContent are the keys that carry content (ynh telemetry spec 5.1.1: prompts and task text,
 // tool inputs and outputs, error message text, file paths, process identity), dropped outright too.
 var scrubContent = []string{
@@ -142,7 +151,8 @@ func newScrubFixture() (*scrubFixture, error) {
 		for _, k := range scrubAccountIDs {
 			m.PutStr(k, f.raw[k])
 		}
-		m.PutStr("tool_name", "Bash") // not scrubbed: proves the fixture reached the spool
+		m.PutStr("ynr.shell.program", "rm") // only the relay sets it, so a listed word goes too
+		m.PutStr("tool_name", "Bash")       // not scrubbed: proves the fixture reached the spool
 	}
 	claude := func(m pcommon.Map) {
 		leaky(m)
@@ -150,6 +160,11 @@ func newScrubFixture() (*scrubFixture, error) {
 		m.PutStr("error", f.failure)
 		m.PutStr("tool_use_id", f.verified)
 		m.PutStr("full_command", secret+" --token x")
+	}
+	// forgedSecret is a vendor map whose forged ynr.shell.program is not a listed word.
+	forgedSecret := func(m pcommon.Map) {
+		leaky(m)
+		m.PutStr("ynr.shell.program", secret)
 	}
 	td := ptrace.NewTraces()
 	rs := td.ResourceSpans().AppendEmpty()
@@ -164,8 +179,8 @@ func newScrubFixture() (*scrubFixture, error) {
 	sp.Status().SetMessage(f.content)
 	leaky(ss.Scope().Attributes())
 	leaky(sp.Attributes())
-	leaky(sp.Events().AppendEmpty().Attributes())
-	leaky(sp.Links().AppendEmpty().Attributes())
+	forgedSecret(sp.Events().AppendEmpty().Attributes())
+	forgedSecret(sp.Links().AppendEmpty().Attributes())
 	cs := rs.ScopeSpans().AppendEmpty()
 	cs.Scope().SetName(claudeScopeName)
 	csp := cs.Spans().AppendEmpty()
@@ -179,6 +194,26 @@ func newScrubFixture() (*scrubFixture, error) {
 	ev := csp.Events().AppendEmpty().Attributes()
 	claude(ev)
 	ev.PutStr("bash_argv0", "/work/"+secret+"/git")
+	// The command line wherever the relay reads it for a program name: the secret as the program,
+	// after a cd, as a path, as an assignment's value and as an argument.
+	for i, command := range []string{
+		secret + " --token x",
+		"cd /work && " + secret,
+		"cd " + secret + " && make",
+		"./" + secret,
+		"/work/" + secret + "/git status",
+		"TOKEN=" + secret + " curl example.com",
+		"TOKEN=" + secret + " && curl example.com",
+		"curl -H " + secret,
+	} {
+		tool := cs.Spans().AppendEmpty()
+		tool.SetName("claude_code.tool")
+		tool.SetTraceID([16]byte{1})
+		tool.SetSpanID([8]byte{4, byte(i)})
+		tool.Attributes().PutStr("tool_name", "Bash")
+		tool.Attributes().PutStr("bash_argv0", "cd")
+		tool.Attributes().PutStr("full_command", command)
+	}
 	var err error
 	if f.traces, err = ptraceotlp.NewExportRequestFromTraces(td).MarshalProto(); err != nil {
 		return nil, err
@@ -191,7 +226,7 @@ func newScrubFixture() (*scrubFixture, error) {
 	m.SetName("vendor.tokens")
 	dp := m.SetEmptySum().DataPoints().AppendEmpty()
 	leaky(dp.Attributes())
-	leaky(dp.Exemplars().AppendEmpty().FilteredAttributes())
+	forgedSecret(dp.Exemplars().AppendEmpty().FilteredAttributes())
 	cm := rm.ScopeMetrics().AppendEmpty()
 	cm.Scope().SetName(claudeScopeName)
 	c := cm.Metrics().AppendEmpty()
@@ -247,9 +282,13 @@ func (f *scrubFixture) send(ctx context.Context, endpoint string) error {
 // account id's raw value, or a Claude Code record's unverified attribute or raw error string. It also reports a fixture that never arrived, so an empty spool is not a pass.
 func (f *scrubFixture) leaks(lines [][]byte) []string {
 	var out []string
-	arrived, claude, program := 0, 0, false
+	arrived, claude, program, derived := 0, 0, false, false
 	for i, l := range lines {
 		program = program || scrubProgram.Match(l)
+		derived = derived || scrubDerived.Match(l)
+		if scrubForged.Match(l) {
+			out = append(out, fmt.Sprintf("line %d keeps a sender's ynr.shell.program", i+1))
+		}
 		if bytes.Contains(l, []byte(f.secret)) {
 			out = append(out, fmt.Sprintf("line %d keeps part of a command line", i+1))
 		}
@@ -287,6 +326,9 @@ func (f *scrubFixture) leaks(lines [][]byte) []string {
 	}
 	if !program {
 		out = append(out, "the listed program name (bash_argv0 git) did not reach the spool")
+	}
+	if !derived {
+		out = append(out, "the program of a command line (ynr.shell.program make) did not reach the spool")
 	}
 	sort.Strings(out)
 	return out
@@ -358,6 +400,6 @@ func (k *checker) scrub() {
 	case len(k.scrubbed.leaks) > 0:
 		k.fail(10, name, fmt.Sprintf("%d scrubbed value(s) reached the spool through the relay", len(k.scrubbed.leaks)), k.scrubbed.leaks...)
 	default:
-		k.pass(10, name, fmt.Sprintf("a fixture carrying cwd, host.name, user.email, tool_input, tool_parameters, content (prompts, tool input and output, error text, file paths, log bodies, status messages) and the four account ids, and Claude Code records carrying an unverified attribute, a raw error string, a command line and unlisted program names, went through the relay: %d spool lines, none holding them raw and a listed program name kept", k.scrubbed.lines))
+		k.pass(10, name, fmt.Sprintf("a fixture carrying cwd, host.name, user.email, tool_input, tool_parameters, content (prompts, tool input and output, error text, file paths, log bodies, status messages), the four account ids and a forged ynr.shell.program, and Claude Code records carrying an unverified attribute, a raw error string, command lines and unlisted program names, went through the relay: %d spool lines, none holding them raw, a listed program name kept and one derived from a command line", k.scrubbed.lines))
 	}
 }

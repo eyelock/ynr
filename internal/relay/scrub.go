@@ -10,6 +10,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 
+	"github.com/eyelock/ynr/internal/names"
 	"github.com/eyelock/ynr/internal/shellprog"
 )
 
@@ -22,7 +23,8 @@ import (
 // relay enforces ADR-006's "no content" rule for them at one point, for every vendor.
 //
 // A shell call's program name (shellprog.Attribute) is not on this list: it has a value rule
-// instead, in attrs.
+// instead, in attrs, which also drops an incoming names.AttrShellProgram, a name only this relay
+// sets (shellPrograms derives it from full_command before the scrub drops that).
 var Stripped = []string{
 	"user.email",
 	"user.full_name",
@@ -167,6 +169,11 @@ var accountID = func() map[string]bool {
 func (s *scrubber) attrs(m pcommon.Map) int {
 	n := 0
 	m.RemoveIf(func(k string, v pcommon.Value) bool {
+		// Only this relay sets it, after the scrub: a sender's is dropped whatever its value.
+		if k == names.AttrShellProgram {
+			n++
+			return true
+		}
 		// Kept only as a whole string on ynr's own list, whatever the vendor and the record.
 		if k == shellprog.Attribute {
 			if v.Type() == pcommon.ValueTypeStr && shellprog.Known(v.Str()) {

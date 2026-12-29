@@ -40,6 +40,16 @@ groups:
         stability: development
         brief: When ynr received the record, as an RFC 3339 time in UTC; stamped by ynr and never taken from the record (ADR-005).
         examples: ["2026-10-08T10:30:31.250Z"]
+      - id: ynr.shell.program
+        type: string
+        stability: development
+        brief: >
+          The program a Claude Code shell call names, on the claude_code.tool span, derived by ynr
+          relay from the command line it strips and kept only when it is a word on ynr's own list
+          (ADR-006 rule 10).
+        examples: ["make", "git"]
+        annotations:
+          ynr.cardinality: 100
       - id: ynr.registry
         type:
           members:
