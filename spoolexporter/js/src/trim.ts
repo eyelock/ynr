@@ -193,35 +193,59 @@ export class FolderTrim {
     return { removed: true, gone: true };
   }
 
-  // This service's files, stopping after the listing time.
+  // This service's files; cut reports that not all were looked at. After the
+  // listing time it stops if it has seen more files than the limit. If not, it
+  // reads on by name alone, which is much faster than looking at each file, and
+  // looks at more only when the names show the folder holds more files than the
+  // limit, until it has seen that many.
   private list(): { files: SpoolFile[]; total: number; cut: boolean } {
     const files: SpoolFile[] = [];
     let total = 0;
     const name = servicePattern(this.service);
     const claim = `.${this.service}.trim-rm-`;
     const start = performance.now();
+    const unseen: string[] = []; // names read after the listing time, not looked at
+    let late = false;
+    const add = (p: string) => {
+      try {
+        const st = fs.lstatSync(p);
+        if (ownFile(st)) {
+          files.push({ path: p, size: st.size, mtimeMs: st.mtimeMs });
+          total += st.size;
+        }
+      } catch {
+        // Gone since it was listed.
+      }
+    };
     const d = fs.opendirSync(this.dir, { bufferSize: 256 });
     try {
       for (let seen = 1; ; seen++) {
         const e = d.readSync();
-        if (!e) return { files, total, cut: false };
-        const p = path.join(this.dir, e.name);
-        try {
+        if (e) {
+          const p = path.join(this.dir, e.name);
           if (e.name.startsWith(claim)) {
             // Left by a pass killed mid-removal, which had recorded it.
-            fs.unlinkSync(p);
-          } else if (name.test(e.name)) {
-            const st = fs.lstatSync(p);
-            if (ownFile(st)) {
-              files.push({ path: p, size: st.size, mtimeMs: st.mtimeMs });
-              total += st.size;
+            try {
+              fs.unlinkSync(p);
+            } catch {
+              // Gone since it was listed.
             }
+          } else if (name.test(e.name)) {
+            if (late) unseen.push(p);
+            else add(p);
           }
-        } catch {
-          // Gone since it was listed.
+          if (seen % 256 !== 0) continue;
         }
-        if (seen % 256 === 0 && performance.now() - start >= this.limits.listMs) {
-          return { files, total, cut: true };
+        if (late && files.length + unseen.length > this.limits.files) {
+          while (unseen.length > 0 && files.length <= this.limits.files) add(unseen.pop()!);
+          if (files.length > this.limits.files) return { files, total, cut: true };
+        }
+        if (!e) return { files, total, cut: unseen.length > 0 };
+        if (!late && performance.now() - start >= this.limits.listMs) {
+          // Over the byte limit is no reason to stop: the names are still needed
+          // to tell whether the file limit is passed too.
+          if (files.length > this.limits.files) return { files, total, cut: true };
+          late = true;
         }
       }
     } finally {
@@ -252,9 +276,13 @@ export class FolderTrim {
     let removed = 0;
     let removedBytes = 0;
     let through: number | undefined;
+    // Over the file limit, a pass removes this many before the time stops it,
+    // so that a slow machine still gets under the limit in a set number of
+    // passes.
+    const atLeast = count > lim.files ? Math.floor(lim.files / 50) : 0;
     const start = performance.now();
     for (const f of plan) {
-      if (performance.now() - start >= lim.removeMs) break;
+      if (removed >= atLeast && performance.now() - start >= lim.removeMs) break;
       // Looked at again: a quiet writer may have written since.
       let st: fs.Stats;
       try {
