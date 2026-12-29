@@ -130,6 +130,8 @@ func TestViolations(t *testing.T) {
 		{"no service.name", "noservice", 2, "service.name"},
 		{"no service.instance.id", "noinstance", 2, "service.instance.id"},
 		{"ignores OTEL_RESOURCE_ATTRIBUTES", "noresattrs", 2, "conformance.marker"},
+		{"ignores YNR_RESOURCE_ATTRIBUTES", "nosessionvar", 2, "lacks conformance.session"},
+		{"YNR_RESOURCE_ATTRIBUTES wins a shared key", "sessionwins", 2, "has conformance.marker from YNR_RESOURCE_ATTRIBUTES"},
 		{"writes with neither target set", "neither", 1, "telemetry-out"},
 		{"writes to the spool when an endpoint is set", "bothtargets", 1, "also wrote"},
 		{"ignores TRACEPARENT", "ignoretrace", 3, "not in the trace"},

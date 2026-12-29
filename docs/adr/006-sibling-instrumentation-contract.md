@@ -319,3 +319,6 @@ child processes received. "Both" means both variables arrived unchanged; "`YNR_`
   [ynh #1361](https://github.com/eyelock/ynh/issues/1361) and
   [ynm #253](https://github.com/eyelock/ynm/issues/253) build that, and `ynr conformance` does not
   check it.
+- 2026-12-29: `ynr conformance` checks that a tool merges the session resource variable
+  ([ynr #259](https://github.com/eyelock/ynr/issues/259), [ADR-008](008-conformance-in-ci.md#addenda)).
+  This replaces the 2026-12-24 entry's note that it does not.
