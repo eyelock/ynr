@@ -348,6 +348,10 @@ ynr conformance [--file .ynr/conformance.yaml] [--format text|json] [--timeout 6
 | `--flush-limit` | `2s` | The tool's bound on its flush at exit (rule 12). |
 | `--keep` | off | Keeps the temporary folders, for looking at what was written. |
 
+Every run sets `OTEL_RESOURCE_ATTRIBUTES` and `YNR_RESOURCE_ATTRIBUTES`, and rule 2 fails if an
+attribute of the second is missing from the tool's records, or wins a key both carry
+([the check](../how-to/add-conformance-to-ci.md#the-session-resource-variable-check)).
+
 Exit 1 if any check fails, 30 if the file cannot be read. The stub vendor and the tool under test
 are found by bare name on `PATH`, and so is `ynm`, for rule 13: with it present, each scenario's runs get a
 scratch `YNM_HOME` (other `YNM_*` variables are dropped), and the check fails if `ynm export` shows a record

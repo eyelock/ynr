@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"time"
 
+	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/plog/plogotlp"
 	"go.opentelemetry.io/collector/pdata/pmetric"
@@ -24,9 +25,19 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 )
 
-// markerKey is the resource attribute the checker itself plants through OTEL_RESOURCE_ATTRIBUTES
-// (rule 2): it is not the tool's, so it is not replayed.
-const markerKey = "conformance.marker"
+// markerKey and sessionKey are the resource attributes the checker itself plants through
+// OTEL_RESOURCE_ATTRIBUTES and YNR_RESOURCE_ATTRIBUTES (rule 2): they are not the tool's, so
+// they are not replayed.
+const (
+	markerKey  = "conformance.marker"
+	sessionKey = "conformance.session"
+)
+
+// unplant removes the checker's own attributes from a resource.
+func unplant(r pcommon.Resource) {
+	r.Attributes().Remove(markerKey)
+	r.Attributes().Remove(sessionKey)
+}
 
 // liveCheck is Weaver's live check (ADR-008, rule 7): it starts `weaver registry live-check` on
 // the tool's registry, replays the records the tool wrote to it over OTLP, and returns what
@@ -178,7 +189,7 @@ func replay(ctx context.Context, addr, service string, lines [][]byte) (int, err
 				continue
 			}
 			for i := 0; i < td.ResourceSpans().Len(); i++ {
-				td.ResourceSpans().At(i).Resource().Attributes().Remove(markerKey)
+				unplant(td.ResourceSpans().At(i).Resource())
 			}
 			sent += td.ResourceSpans().Len()
 			_, err = traces.Export(ctx, ptraceotlp.NewExportRequestFromTraces(td))
@@ -195,7 +206,7 @@ func replay(ctx context.Context, addr, service string, lines [][]byte) (int, err
 				continue
 			}
 			for i := 0; i < ld.ResourceLogs().Len(); i++ {
-				ld.ResourceLogs().At(i).Resource().Attributes().Remove(markerKey)
+				unplant(ld.ResourceLogs().At(i).Resource())
 			}
 			sent += ld.ResourceLogs().Len()
 			if _, err = logs.Export(ctx, plogotlp.NewExportRequestFromLogs(ld)); err != nil {
@@ -211,7 +222,7 @@ func replay(ctx context.Context, addr, service string, lines [][]byte) (int, err
 				continue
 			}
 			for i := 0; i < md.ResourceMetrics().Len(); i++ {
-				md.ResourceMetrics().At(i).Resource().Attributes().Remove(markerKey)
+				unplant(md.ResourceMetrics().At(i).Resource())
 			}
 			sent += md.ResourceMetrics().Len()
 			if _, err = metrics.Export(ctx, pmetricotlp.NewExportRequestFromMetrics(md)); err != nil {

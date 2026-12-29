@@ -107,6 +107,27 @@ the whole report; `--keep` keeps the temporary spools for looking at what was wr
 bounds one run of a scenario (60 seconds by default) and `--flush-limit` is the tool's bound on its
 flush at exit (2 seconds by default).
 
+## The session resource variable check
+
+Every run of a scenario sets both resource variables. `OTEL_RESOURCE_ATTRIBUTES` holds
+`conformance.marker`. `YNR_RESOURCE_ATTRIBUTES`, the
+[session resource variable](../adr/006-sibling-instrumentation-contract.md#the-session-resource-variable),
+holds `conformance.session` and a second, different value of `conformance.marker`. In the runs with
+a spool only and with an operator endpoint, rule 2's `session resource variable` line fails if a
+record of the tool's lacks `conformance.session`, or carries the second `conformance.marker`: the
+standard variable must win. Neither attribute is the tool's to declare in its registry.
+
+It needs no setting, so a tool is held to it from the first pin of a `ynr` release that has it
+(v0.8.0). Raise a tool's pin only once the branch that CI checks merges the variable into the
+tool's own records, or the check fails:
+
+1. Release `ynr` with the check.
+2. Raise the pin of each tool that already merges the variable.
+3. For each other tool, merge the variable first, then raise the pin. A job that raises the pin by
+   itself, as ynf's weekly bump does, fails its pull request until then.
+
+[ADR-008](../adr/008-conformance-in-ci.md#addenda) records where ynm, ynh and ynf stood.
+
 ## What the scrub check does
 
 Rule 10 has a second check beside the canary strings. Every run of `ynr conformance` starts the
