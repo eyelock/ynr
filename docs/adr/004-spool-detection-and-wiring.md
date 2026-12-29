@@ -34,7 +34,7 @@ It is the only contract between a tool and ynr.
   writer removes its service's oldest closed files, and open ones not written to for 7 days, down
   to nine tenths of both. Open files younger than that count towards the limit but cannot be
   removed, so many killed processes can pass it for a while. A pass's time limits never hide that a
-  service is over its file limit; on a disk too slow for them, the byte limit can be passed. Every
+  service is over its file limit; on a slow or busy machine, the byte limit can be passed. Every
   removal is recorded in `.<service>.trim` before it is made. A writer whose file was removed while
   it was quiet writes the line again into a new one. The rules are in the [spool reference](../reference/spool.md#the-folder-limit). (Added 2026-12-24.)
 - `ynr serve` also caps the spool as a whole (1 GB on a laptop, default, and configurable for a

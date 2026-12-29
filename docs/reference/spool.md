@@ -102,17 +102,17 @@ and ynf's `factory/` adds 256 MiB when it is used.
 | Which files | regular files with one link, owned by this user, named `<service>-<id>-<seq>` with the writer's own service, where `<id>` is a UUID, a ULID, all digits, or 16 or more hex digits. A file with another id, which `OTEL_RESOURCE_ATTRIBUTES` can set, is left alone |
 | When | after a write or on close, at most once an hour for a service, and once an hour in any one process; the modification time of the empty file `.<service>.trim-at` says when the last pass started. There is no timer and no lock |
 | What | over either limit, the oldest by modification time are removed, down to 90% of both: closed files, and open ones not written to for 7 days. Younger open files count towards the total but are not removed |
-| Time | looking at files stops after 300 ms if what has been seen is over either limit. If it is not, the pass reads on by name alone, and looks at more files only when the names show over 50,000, until it has seen that many. Removing stops after 200 ms, but over the file limit not before 1,000 files are removed. A pass that removed something, and is still over or did not look at every file, sets the time back an hour, so the next process goes on |
+| Time | after 300 ms a pass that has not yet looked at over 50,000 files reads on by name alone, whatever their bytes, and looks at more files only when the names show over 50,000, until it has looked at that many. Removing stops after 200 ms, but over the file limit not before 1,000 files are removed. A pass that removed something, and is still over or did not look at every file, sets the time back an hour, so the next process goes on |
 | A writer's own cap | a writer at its 64 MiB cap removes its own oldest closed file, instead of dropping new records |
 | Platform | Unix only: without a file's owner and link count, nothing is removed |
 
 So the limit can be passed for a while: by many killed processes, whose open files count but cannot be
 removed until they are 7 days old, and while passes are catching up. A folder over 50,000 files is found
 to be so however busy the machine is, and each pass then removes at least 1,000 files, where that many can be removed. The byte limit has no
-such floor: on a very slow disk, a pass may not see enough in 300 ms to know the folder is over it, if it
+such floor: on a slow or busy machine, a pass may not look at enough files to know the folder is over it, if it
 holds no more than 50,000 files. Only one command an hour pays for a pass, or a few in a row while
-catching up. It usually takes well under a second at the command's end, and longer over the file limit on
-a busy machine.
+catching up. It usually takes well under a second at the command's end, and longer over a limit on a
+busy machine.
 
 ### What was removed
 

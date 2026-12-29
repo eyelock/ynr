@@ -194,9 +194,9 @@ export class FolderTrim {
   }
 
   // This service's files; cut reports that not all were looked at. After the
-  // listing time it stops if what it has seen is over a limit. If not, it reads
-  // on by name alone, which is much faster than looking at each file, and looks
-  // at more only when the names show the folder holds more files than the
+  // listing time it stops if it has seen more files than the limit. If not, it
+  // reads on by name alone, which is much faster than looking at each file, and
+  // looks at more only when the names show the folder holds more files than the
   // limit, until it has seen that many.
   private list(): { files: SpoolFile[]; total: number; cut: boolean } {
     const files: SpoolFile[] = [];
@@ -242,7 +242,9 @@ export class FolderTrim {
         }
         if (!e) return { files, total, cut: unseen.length > 0 };
         if (!late && performance.now() - start >= this.limits.listMs) {
-          if (total > this.limits.bytes || files.length > this.limits.files) return { files, total, cut: true };
+          // Over the byte limit is no reason to stop: the names are still needed
+          // to tell whether the file limit is passed too.
+          if (files.length > this.limits.files) return { files, total, cut: true };
           late = true;
         }
       }

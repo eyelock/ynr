@@ -213,11 +213,12 @@ func (f spoolFile) young(now time.Time) bool {
 }
 
 // list returns this service's files in the folder; cut reports that it did not
-// look at them all. After the listing time it stops if what it has seen is over
-// a limit. If not, it reads on by name alone, which is much faster than looking
-// at each file, and looks at more only when the names show the folder holds
-// more files than the limit, until it has seen that many. So a slow machine
-// never hides that a folder is over its file limit.
+// look at them all. After the listing time it stops if it has seen more files
+// than the limit. If not, it reads on by name alone, which is much faster than
+// looking at each file, and looks at more only when the names show the folder
+// holds more files than the limit, until it has seen that many. So a slow
+// machine never hides that a folder is over its file limit, over its byte limit
+// or not.
 func (w *Writer) list() (files []spoolFile, total int64, cut bool) {
 	d, err := os.Open(w.opts.Dir)
 	if err != nil {
@@ -271,7 +272,9 @@ func (w *Writer) list() (files []spoolFile, total int64, cut bool) {
 			return files, total, len(unseen) > 0
 		}
 		if !late && time.Since(start) >= w.limits.listFor {
-			if total > w.limits.bytes || len(files) > w.limits.files {
+			// Over the byte limit is no reason to stop: the names are
+			// still needed to tell whether the file limit is passed too.
+			if len(files) > w.limits.files {
 				return files, total, true
 			}
 			late = true

@@ -313,18 +313,22 @@ func TestTrim_TimeLimits(t *testing.T) {
 // A machine too slow to look at more than one batch of files, or to remove any,
 // still gets a folder under its file limit, in a set number of passes.
 func TestTrim_SlowMachineKeepsTheFileLimit(t *testing.T) {
-	dir := spoolDir(t, "local")
-	const files, limit = 1200, 500
-	for i := range files {
-		put(t, dir, old("ynm", testUUID, i+10), 10, time.Hour)
-	}
-	// Each pass over the limit removes at least limit/50 files.
-	passes := (files - limit + limit/50) / (limit / 50)
-	for range passes {
-		writeAndClose(dir, "ynm", trimLimits{1 << 30, limit, 0, 0})
-	}
-	if n, _ := matching(t, dir, "ynm"); n > limit {
-		t.Errorf("%d files after %d passes, want at most %d", n, passes, limit)
+	for name, bytes := range map[string]int64{"over files": 1 << 30, "over files and bytes": 1000} {
+		t.Run(name, func(t *testing.T) {
+			dir := spoolDir(t, "local")
+			const files, limit = 1200, 500
+			for i := range files {
+				put(t, dir, old("ynm", testUUID, i+10), 10, time.Hour)
+			}
+			// Each pass over the file limit removes at least limit/50 files.
+			passes := (files - limit + limit/50) / (limit / 50)
+			for range passes {
+				writeAndClose(dir, "ynm", trimLimits{bytes, limit, 0, 0})
+			}
+			if n, _ := matching(t, dir, "ynm"); n > limit {
+				t.Errorf("%d files after %d passes, want at most %d", n, passes, limit)
+			}
+		})
 	}
 }
 
