@@ -59,10 +59,13 @@
 // A pass runs after a write or on Close, at most once an hour for a service: the
 // time of the empty file .<service>.trim-at says when the last one started. Over
 // either limit, it removes the oldest closed files, and open ones not written to
-// for 7 days, down to nine tenths of both. Listing stops after 300 ms and
-// removing after 200 ms; a pass that removed something and is still over lets
-// the next process go on (one Writer runs at most one pass an hour). Younger open files count towards the total but are
-// never removed by a pass.
+// for 7 days, down to nine tenths of both. Looking at files stops after 300 ms
+// if what has been seen is over a limit; if it is not, the pass reads on by
+// name, and looks further only when the names show more files than the limit.
+// Removing stops after 200 ms, but over the file limit not before 1,000 files
+// are removed. A pass that removed something and is still over lets the next
+// process go on (one Writer runs at most one pass an hour). Younger open files
+// count towards the total but are never removed by a pass.
 //
 // In such a folder a Writer at its own MaxBytes also removes its oldest closed
 // file rather than dropping new records.
