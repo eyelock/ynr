@@ -20,8 +20,8 @@ import (
 // says nothing about. Silence says nothing about such a session, so it is never stale.
 const OutcomeNoTelemetry = "(open, no telemetry)"
 
-// sessionLookback is how far before its window sessions reads, to find the start of a session still
-// running in it. With the default window of a day it is a week, which ynr serve's hot tier holds.
+// sessionLookback is how far before its window sessions reads, and under --label the queries that
+// join session_labels, to find the start of a session still running in it. With the default window of a day it is a week, which ynr serve's hot tier holds.
 const sessionLookback = 6 * 24 * time.Hour
 
 // sessionsSQL joins what ynh says of a session (its start, its end) with what the vendor's records
@@ -160,6 +160,8 @@ var sessionQuery = Query{
 	Signals:  []string{store.Traces, store.Logs},
 	Mentions: sessionKey,
 	SQL:      sessionSQL,
+
+	LabelLookback: sessionLookback,
 }
 
 // shellProgramsSQL is shellprog.Names as a list of SQL string literals.

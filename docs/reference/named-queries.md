@@ -44,6 +44,13 @@ vendor's record needs no label of its own
 ([spec 7.6](https://github.com/eyelock/ynh/blob/develop/docs/spec/telemetry.md)). When the hours a
 query reads hold no such record with labels, the record's own labels are used.
 
+With `--label`, these queries also read up to 6 days before their window, as [sessions](#sessions)
+does, for the record of a session still running that started before it. They still count only the
+window's records. The bound: a running session that started more than 6 days before the window has
+no start read, so its records have only their own labels. A record the store no longer holds cannot
+be read either. Where the extra days reach back past what a `ynr serve` or `ynr central` hot tier
+holds, the query reads the store instead, which takes longer.
+
 `runs` and `cost` over more than 7 days read rollups, which keep no labels, so a label
 with such a window is refused; narrow the window.
 
@@ -66,7 +73,8 @@ so there a new line appears within 15 seconds.
 
 ## How long a query takes
 
-`sessions` reads six days before its window, so a day's window reads a week of records. Measured on
+`sessions` reads six days before its window, so a day's window reads a week of records (as do the
+queries that read back under `--label`). Measured on
 2026-12-24 with the full build, on an 8-core macOS laptop with other work running (load 4 to 10).
 
 From a spool nothing had shipped for some days, of 25,700 files and 660 MB, beside a store of 0.5 MB:
@@ -473,8 +481,8 @@ harness name: each record is joined, by `ynh.session.id`, to the `ynh.session` s
 itself wins. The span is exported when the session ends and the event at launch, so a running seat
 is named by its start event. Both are read from the same hours as the records, and a batch is filed
 by the hour it was received: a session is named when its start or its end falls in those hours (the
-window, an hour either side). A session that began before that and is still running is
-`(unknown)`, as is a record with no session id, and a harness run by path rather than installed id
+window, an hour either side; with `--label`, up to 6 days earlier too). A session that began before
+that and is still running is `(unknown)`, as is a record with no session id, and a harness run by path rather than installed id
 has no name to give. As with
 `cost`, ynr never prices tokens: cost is what Claude Code reported. The day is the UTC day of the record.
 

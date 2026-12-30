@@ -35,6 +35,9 @@ type Query struct {
 	// Lookback is how much further back than its window the query reads: a session still running in
 	// the window recorded its start before it.
 	Lookback time.Duration
+	// LabelLookback is the Lookback under --label, for a query that reads nothing before its window
+	// otherwise: the started event that names a running session's labels may be older than it.
+	LabelLookback time.Duration
 	// RollupSQL, where set, answers windows longer than LongRange from the rollups, over the
 	// views run_rollups and metric_rollups, in whole days. Days with no rollup yet are in the
 	// views too, computed from their records.
@@ -269,12 +272,14 @@ FROM t JOIN tree USING (span_id)
 ORDER BY tree.path, t.span_id`,
 	},
 	{
-		Name:       "cost",
-		Help:       "what runs cost and the tokens they used, by seat and model: vendor spans summed into their run by ynh.session.id (--label wheelhouse:<name> or seat:<command> to pick)",
-		Since:      7 * 24 * time.Hour,
-		Signals:    []string{store.Traces, store.Logs},
-		SQL:        costSQL,
-		CostRollup: true,
+		Name:    "cost",
+		Help:    "what runs cost and the tokens they used, by seat and model: vendor spans summed into their run by ynh.session.id (--label wheelhouse:<name> or seat:<command> to pick)",
+		Since:   7 * 24 * time.Hour,
+		Signals: []string{store.Traces, store.Logs},
+		SQL:     costSQL,
+
+		LabelLookback: sessionLookback,
+		CostRollup:    true,
 		RollupNote: "some days in this window were rolled up before ynr counted vendor spend and their records " +
 			"are gone or partly gone: for those days, spend that only vendor model-call spans report is left out",
 		RollupSQL: `

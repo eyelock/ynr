@@ -18,6 +18,8 @@ var sessionAttributesQuery = Query{
 	Since:    7 * 24 * time.Hour,
 	Signals:  []string{store.Traces, store.Logs, store.Metrics},
 	Mentions: sessionKey,
+
+	LabelLookback: sessionLookback,
 	SQL: `
 WITH want AS (SELECT replace(lower($arg), '-', '') AS sid), ` + sessionLabels + `, recs AS (
   SELECT time, 'span' AS record, name, service, session_id, trace_id, span_id, resource, attributes
@@ -46,6 +48,8 @@ var spanAttributesQuery = Query{
 	Since: 7 * 24 * time.Hour,
 	// Logs hold the started event of a session still running, which names its labels.
 	Signals: []string{store.Traces, store.Logs},
+
+	LabelLookback: sessionLookback,
 	SQL: `
 WITH ` + sessionLabels + `
 SELECT time, 'span' AS record, name, service, session_id AS session, trace_id, span_id,

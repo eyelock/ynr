@@ -19,7 +19,8 @@ import (
 // flushes at launch. Reading both names a seat that is still running (ynw-csly6). Both are read
 // from the hours the window touches, as the records are, and a batch is filed by the hour it was
 // received: so a session is named when its start or its end falls in those hours. A session that
-// began before the window and is still running at its end has neither, and its records are unnamed.
+// began before the window and is still running at its end has neither, and its records are unnamed,
+// unless --label makes the query read back for it (Query.LabelLookback).
 const sessionSeats = `sessions AS (
   SELECT sid, min(seat_name) AS session_seat FROM (
     SELECT session_of(resource, attributes) AS sid,
@@ -81,6 +82,8 @@ var claudeSeats = Query{
 	Since:   7 * 24 * time.Hour,
 	Signals: []string{store.Metrics, store.Traces, store.Logs},
 	SQL:     claudeUsage("seat", seatSQL),
+
+	LabelLookback: sessionLookback,
 }
 
 var claudeAccounts = Query{
@@ -89,6 +92,8 @@ var claudeAccounts = Query{
 	Since:   7 * 24 * time.Hour,
 	Signals: []string{store.Metrics, store.Traces, store.Logs},
 	SQL:     claudeUsage("account", "coalesce(pick(resource, attributes, 'user.account_uuid'), '(none)')"),
+
+	LabelLookback: sessionLookback,
 }
 
 var claudeSubagents = Query{
@@ -96,6 +101,8 @@ var claudeSubagents = Query{
 	Help:    "Claude Code's requests, tokens, cost and request time by day for each seat's subagents",
 	Since:   7 * 24 * time.Hour,
 	Signals: []string{store.Logs, store.Traces},
+
+	LabelLookback: sessionLookback,
 	SQL: `
 WITH ` + sessionSeats + `, ` + sessionLabels + `
 SELECT strftime(CAST(time AS DATE), '%Y-%m-%d') AS day, ` + seatSQL + ` AS seat,

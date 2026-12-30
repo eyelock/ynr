@@ -110,3 +110,34 @@ func TestSessionLabelsBeatAVendorRecordsOwn(t *testing.T) {
 		t.Errorf("wheelhouse:other = %v", rows(res))
 	}
 }
+
+// A running session that started before the window has only an older started event to name its
+// labels, so --label reads back for it (ynr #289).
+func TestLabelFindsASessionThatStartedBeforeTheWindow(t *testing.T) {
+	r := openStore(t)
+	start, d := now.Add(-50*time.Hour), now.Add(-time.Minute)
+	vendor := map[string]any{"service.name": "claude-code", "ynh.session.id": "dddd"}
+	ship(t, r, store.Logs, start, "local.a", eventLine(t, "ynh.session.started", start,
+		map[string]any{"service.name": "ynh", "ynh.label.wheelhouse": "a"},
+		map[string]any{"ynh.session.id": "dddd", "ynh.harness.name": "ryder"}))
+	ship(t, r, store.Traces, d, "local.a", traceLine(t, span{trace: traceA, id: "1111111111111111",
+		name: "claude_code.llm_request", start: d, dur: time.Second, res: vendor,
+		attrs: map[string]any{"model": "m", "cost_usd": 0.5}}))
+	ship(t, r, store.Logs, d, "local.a", eventLine(t, "api_request", d, vendor, map[string]any{"cost_usd": 0.5}))
+	ship(t, r, store.Metrics, d, "local.a", usageLine(t, "claude_code.cost.usage",
+		pmetric.AggregationTemporalityDelta, 0.5, d, d, vendor, nil))
+
+	for name, p := range map[string]Params{
+		"cost": {}, "seats": {}, "subagents": {}, "accounts": {},
+		"session": {Arg: "dddd"}, "session-attributes": {Arg: "dddd"},
+		"span-attributes": {Arg: traceA + "/1111111111111111"},
+	} {
+		p.Since, p.Labels = now.Add(-24*time.Hour), []string{"wheelhouse:a"}
+		res := run(t, r, name, p)
+		// session and session-attributes list each of the window's records.
+		want := map[string]int{"session": 2, "session-attributes": 3}[name]
+		if len(res.Rows) != max(want, 1) {
+			t.Errorf("%s = %v, want %d rows", name, rows(res), max(want, 1))
+		}
+	}
+}
