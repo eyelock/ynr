@@ -20,11 +20,11 @@ A **step** is identified by `ynf.step.id`, an **item** by `ynf.item.key`, and a 
 | [`items`](#items) | none | 7 days | traces | 200 rows |
 | [`item`](#item) | `<item key>` | 7 days | traces and logs | none |
 | [`trace`](#trace) | `<trace id>` | 7 days | traces | tree depth 64 |
-| [`cost`](#cost) | none | 7 days | traces | none |
+| [`cost`](#cost) | none | 7 days | traces, logs | none |
 | [`sessions`](#sessions) | none | 1 day | traces, logs, metrics | none |
 | [`session`](#session) | `<session id>` | 7 days | traces, logs | none |
 | [`session-attributes`](#session-attributes-and-span-attributes) | `<session id>` | 7 days | traces, logs, metrics | none |
-| [`span-attributes`](#session-attributes-and-span-attributes) | `<trace id>/<span id>` | 7 days | traces | none |
+| [`span-attributes`](#session-attributes-and-span-attributes) | `<trace id>/<span id>` | 7 days | traces, logs | none |
 | [`seats`](#seats) | none | 7 days | metrics, with logs and traces to name the seat | none |
 | [`subagents`](#subagents) | none | 7 days | logs, with traces to name the seat | none |
 | [`accounts`](#accounts) | none | 7 days | metrics, with logs and traces | none |
