@@ -72,3 +72,24 @@ func TestCentralSocketIsTheSameFromAnyDirectory(t *testing.T) {
 		t.Fatalf("an explicit --socket is the only one asked: %v", got)
 	}
 }
+
+// A relative XDG_STATE_HOME is ignored, as the spool root ignores it: central's state folder
+// would otherwise depend on the directory it was started from.
+func TestCentralStateIgnoresARelativeXDGStateHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	fallback := filepath.Join(home, ".local", "state", "ynr", "central")
+	state := t.TempDir()
+	for value, want := range map[string]string{
+		"":               fallback,
+		"state":          fallback,
+		"./state":        fallback,
+		"~/.local/state": fallback,
+		state:            filepath.Join(state, "ynr", "central"),
+	} {
+		t.Setenv("XDG_STATE_HOME", value)
+		if got := centralState(); got != want {
+			t.Errorf("XDG_STATE_HOME=%q: central state %q, want %q", value, got, want)
+		}
+	}
+}
