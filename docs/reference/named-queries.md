@@ -35,7 +35,16 @@ query that does not take one refuses it. `--lane` narrows `runs`, `recent`, `ite
 lane id; `item`, `trace`, `session`, `session-attributes` and `span-attributes` ignore it. `--label key:value`, repeatable, keeps only runs whose
 [labels](#promoted-columns) include every one given (so two labels combine with AND): it narrows `runs`,
 `recent`, `items`, `item`, `cost`, `sessions`, `session`, `session-attributes`, `span-attributes`, `seats`, `subagents` and `accounts`, and `trace` ignores it. It travels to `ynr serve` and `ynr central`
-like `--lane`. `runs` and `cost` over more than 7 days read rollups, which keep no labels, so a label
+like `--lane`.
+
+In `cost`, `seats`, `subagents`, `accounts`, `session`, `session-attributes` and `span-attributes`, a
+record's labels are those of its session, joined by `ynh.session.id` from ynh's own record of the
+launch (its `ynh.session` or `ynh.run` span, or its `ynh.session.started` event while it runs). A
+vendor's record needs no label of its own
+([spec 7.6](https://github.com/eyelock/ynh/blob/develop/docs/spec/telemetry.md)). When the hours a
+query reads hold no such record with labels, the record's own labels are used.
+
+`runs` and `cost` over more than 7 days read rollups, which keep no labels, so a label
 with such a window is refused; narrow the window.
 
 ## What is read
