@@ -19,7 +19,8 @@ import (
 // flushes at launch. Reading both names a seat that is still running (ynw-csly6). Both are read
 // from the hours the window touches, as the records are, and a batch is filed by the hour it was
 // received: so a session is named when its start or its end falls in those hours. A session that
-// began before the window and is still running at its end has neither, and its records are unnamed.
+// began before the window and is still running at its end has neither, and its records are unnamed,
+// unless --label makes the query read back for it (Query.LabelLookback).
 const sessionSeats = `sessions AS (
   SELECT sid, min(seat_name) AS session_seat FROM (
     SELECT session_of(resource, attributes) AS sid,
@@ -44,13 +45,14 @@ const seatSQL = "coalesce(harness, s.session_seat, '(unknown)')"
 // day of a series inside the window counts its whole total.
 func claudeUsage(dimName, dim string) string {
 	return fmt.Sprintf(`
-WITH %[3]s, pts AS (
+WITH %[3]s, %[4]s, pts AS (
   SELECT CAST(time AS DATE) AS day, %[2]s AS dim, name, attr(attributes, 'type') AS kind,
          temporality, value, list_sort(resource) AS resource, list_sort(attributes) AS attributes, start_time
   FROM metric_points
   LEFT JOIN sessions s ON s.sid = session_of(resource, attributes)
+  %[5]s
   WHERE name IN ('claude_code.token.usage', 'claude_code.cost.usage', 'claude_code.active_time.total')
-    AND time >= $since AND time < $until AND ($lane = '' OR lane = $lane) AND labels_match(labels, $labels)
+    AND time >= $since AND time < $until AND ($lane = '' OR lane = $lane) AND %[6]s
 ), series AS (
   SELECT day, dim, name, kind, temporality, resource, attributes, start_time,
          CASE WHEN temporality = 'cumulative' THEN max(value) ELSE sum(value) END AS v
@@ -71,7 +73,7 @@ SELECT strftime(day, '%%Y-%%m-%%d') AS day, dim AS %[1]s,
        round(sum(n) FILTER (WHERE name = 'claude_code.active_time.total'), 1) AS active_s
 FROM inc
 GROUP BY day, dim
-ORDER BY day DESC, cost_usd DESC NULLS LAST, dim`, dimName, dim, sessionSeats)
+ORDER BY day DESC, cost_usd DESC NULLS LAST, dim`, dimName, dim, sessionSeats, sessionLabels, joinLabels, labelsJoined)
 }
 
 var claudeSeats = Query{
@@ -80,6 +82,8 @@ var claudeSeats = Query{
 	Since:   7 * 24 * time.Hour,
 	Signals: []string{store.Metrics, store.Traces, store.Logs},
 	SQL:     claudeUsage("seat", seatSQL),
+
+	LabelLookback: sessionLookback,
 }
 
 var claudeAccounts = Query{
@@ -88,6 +92,8 @@ var claudeAccounts = Query{
 	Since:   7 * 24 * time.Hour,
 	Signals: []string{store.Metrics, store.Traces, store.Logs},
 	SQL:     claudeUsage("account", "coalesce(pick(resource, attributes, 'user.account_uuid'), '(none)')"),
+
+	LabelLookback: sessionLookback,
 }
 
 var claudeSubagents = Query{
@@ -95,8 +101,10 @@ var claudeSubagents = Query{
 	Help:    "Claude Code's requests, tokens, cost and request time by day for each seat's subagents",
 	Since:   7 * 24 * time.Hour,
 	Signals: []string{store.Logs, store.Traces},
+
+	LabelLookback: sessionLookback,
 	SQL: `
-WITH ` + sessionSeats + `
+WITH ` + sessionSeats + `, ` + sessionLabels + `
 SELECT strftime(CAST(time AS DATE), '%Y-%m-%d') AS day, ` + seatSQL + ` AS seat,
        coalesce(attr(attributes, 'agent.name'), attr(attributes, 'agent_type'),
                 attr(attributes, 'subagent_type'), '(main)') AS agent,
@@ -109,8 +117,9 @@ SELECT strftime(CAST(time AS DATE), '%Y-%m-%d') AS day, ` + seatSQL + ` AS seat,
        round(sum(TRY_CAST(attr(attributes, 'duration_ms') AS DOUBLE)) / 1000, 1) AS request_s
 FROM logs
 LEFT JOIN sessions s ON s.sid = session_of(resource, attributes)
+` + joinLabels + `
 WHERE event IN ('api_request', 'claude_code.api_request')
-  AND time >= $since AND time < $until AND ($lane = '' OR lane = $lane) AND labels_match(labels, $labels)
+  AND time >= $since AND time < $until AND ($lane = '' OR lane = $lane) AND ` + labelsJoined + `
 GROUP BY ALL
 ORDER BY day DESC, cost_usd DESC NULLS LAST, seat, agent`,
 }
@@ -134,15 +143,16 @@ const (
 // without counts what its ynh.run span reported, so a runner that reports only on the ynh.run span
 // still shows. A run is named a seat by the same sessions CTE the seats query uses.
 const costSQL = `
-WITH ` + sessionSeats + `, usage AS (
+WITH ` + sessionSeats + `, ` + sessionLabels + `, usage AS (
   SELECT coalesce(session_of(resource, attributes), trace_id) AS run,
          name <> 'ynh.run' AS vendor,
          ` + seatSQL + ` AS seat,
 ` + usageColumns + `
   FROM spans
   LEFT JOIN sessions s ON s.sid = session_of(resource, attributes)
+  ` + joinLabels + `
   WHERE ` + usageSpans + `
-    AND time >= $since AND time < $until AND ($lane = '' OR lane = $lane) AND labels_match(labels, $labels)
+    AND time >= $since AND time < $until AND ($lane = '' OR lane = $lane) AND ` + labelsJoined + `
 ), kept AS (
   SELECT *, bool_or(vendor) OVER (PARTITION BY run) AS has_vendor FROM usage
 )

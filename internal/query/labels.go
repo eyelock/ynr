@@ -36,5 +36,25 @@ const labelValueCap = 100
 // no parentheses.
 const LabelOther = "(other)"
 
+// sessionLabels is the CTE that gives each session its run labels, from ynh's own records of it:
+// its ynh.session or ynh.run span, or, while it runs, its ynh.session.started event. A vendor's
+// records join them by ynh.session.id: ynh does not promise labels on those records (telemetry
+// spec 7.6). Its columns are named apart so a query can join it beside any view.
+const sessionLabels = `session_labels AS (
+  SELECT label_sid, any_value(labels) AS joined_labels FROM (
+    SELECT session_id AS label_sid, labels FROM spans WHERE name IN ('ynh.session', 'ynh.run') AND time < $until
+    UNION ALL
+    SELECT session_id, labels FROM logs WHERE event = 'ynh.session.started' AND time < $until
+  ) WHERE label_sid IS NOT NULL AND cardinality(labels) > 0
+  GROUP BY label_sid
+)`
+
+// joinLabels joins session_labels to a view's rows, and labelsJoined is --label over the join: the
+// session's labels, else the record's own when no record of ynh's in the hours read names any.
+const (
+	joinLabels   = `LEFT JOIN session_labels ON label_sid = session_id`
+	labelsJoined = `labels_match(coalesce(joined_labels, labels), $labels)`
+)
+
 // LabelsParam joins labels into the text the queries' labels_match takes: empty for no filter.
 func LabelsParam(labels []string) string { return strings.Join(labels, "\x1f") }

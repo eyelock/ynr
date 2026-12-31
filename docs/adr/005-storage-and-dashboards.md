@@ -125,7 +125,8 @@ not ended is called stale only when the vendor's telemetry was recording and wen
 silence says nothing about it. `sessions` reads back before its window for a session's start, so
 the hot tier answers it only when it holds that too, and the hot tier keeps a span until it *ended*
 before its window, so a session that ran longer than the window is still there. `session <id>` reads
-its own window only.
+its own window only, except under `--label`, where it and the other queries that join labels by
+session read back as far as `sessions` does, for a running session's start.
 
 **The JSON answer is a contract, with a version.** A column or field may be added without raising
 it; removing or renaming one raises it.

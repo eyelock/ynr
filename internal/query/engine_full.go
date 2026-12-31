@@ -102,6 +102,14 @@ func promotedSQL() string {
 	return strings.Join(cols, ",\n       ")
 }
 
+// lookback is how far before its window the query reads for these params.
+func (q *Query) lookback(p Params) time.Duration {
+	if len(p.Labels) > 0 {
+		return max(q.Lookback, q.LabelLookback)
+	}
+	return q.Lookback
+}
+
 // Run runs a named query over the store's batches received in the hours its window can touch,
 // reading them directly: what ynr query does when no ynr serve is answering.
 func Run(ctx context.Context, r store.Reader, q *Query, p Params) (*Result, error) {
@@ -116,7 +124,7 @@ func RunWith(ctx context.Context, r store.Reader, spool SpoolReader, q *Query, p
 		return nil, err
 	}
 	rollups := q.RollupSQL != "" && p.Until.Sub(p.Since) > LongRange
-	from := p.Since.Add(-q.Lookback)
+	from := p.Since.Add(-q.lookback(p))
 	var unshipped Unshipped
 	if spool != nil {
 		mentions := ""
