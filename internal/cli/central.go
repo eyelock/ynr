@@ -24,11 +24,11 @@ import (
 )
 
 // centralState is where central keeps its hot tier's database and, by default, its socket:
-// $XDG_STATE_HOME/ynr/central, or ~/.local/state/ynr/central. It is a cache; deleting it
-// loses nothing (NFR-19).
+// $XDG_STATE_HOME/ynr/central, or ~/.local/state/ynr/central when XDG_STATE_HOME is unset or
+// relative, as for the spool root. It is a cache; deleting it loses nothing (NFR-19).
 func centralState() string {
 	base := os.Getenv("XDG_STATE_HOME")
-	if base == "" {
+	if !filepath.IsAbs(base) {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return ""

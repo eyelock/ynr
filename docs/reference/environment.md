@@ -27,7 +27,7 @@ given. Two secrets are read from the environment only.
 | `YNR_OIDC_CLIENT_SECRET` | `central --ui` | The client secret. Environment only. |
 | `YNR_SESSION_SECRET` | `central --ui` | The key that signs sessions, at least 32 bytes. Environment only. Without it, a random key is made and sessions end when central restarts. |
 | `YNR_SPOOL` | `relay` | The writer folder to write into, when `--spool` is not given. |
-| `XDG_STATE_HOME` | all | Where the spool and central's state default to: `$XDG_STATE_HOME/ynr/...`, else `~/.local/state/ynr/...`. The spool root ignores a relative value. |
+| `XDG_STATE_HOME` | all | Where the spool and central's state default to: `$XDG_STATE_HOME/ynr/...`, else `~/.local/state/ynr/...`. A relative value is ignored. |
 | `XDG_DATA_HOME` | all | Where the folder store defaults to: `$XDG_DATA_HOME/ynr/store`, else `~/.local/share/ynr/store`. |
 | `PATH` | `serve`, `relay`, `conformance` | Where `ynr` finds the tools it runs by bare name: those named in `--registry-tools` (for `relay`, only when given `--resource-attr`), and the stub vendor and the tool under test. |
 | `AWS_*` | S3 stores | The AWS SDK's usual chain: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_PROFILE`, `AWS_REGION` and the rest. |
