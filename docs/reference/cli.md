@@ -366,8 +366,8 @@ are found by bare name on `PATH`, and so is `ynm`, for rule 13: with it present,
 scratch `YNM_HOME` (other `YNM_*` variables are dropped), and the check fails if `ynm export` shows a record
 added, changed or removed, or a canary in one. Without `ynm` that rule is skipped. Every run also starts an
 in-process relay and sends the scrub fixture through it, and fails (exit 1), independent of the scenarios, if a
-scrubbed key, account id, unverified Claude Code attribute or raw Claude Code error string reaches the relay's
-spool: see
+scrubbed key, account id, email address or home path sent as another key's value, unverified Claude Code
+attribute or raw Claude Code error string reaches the relay's spool: see
 [What the scrub check does](../how-to/add-conformance-to-ci.md#what-the-scrub-check-does). The file's format is in
 [Add ynr conformance to a tool's CI](../how-to/add-conformance-to-ci.md).
 

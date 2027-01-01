@@ -136,16 +136,20 @@ carrying `cwd`, `host.name`, `user.email`, `tool_input`, `tool_parameters` and t
 (`user.id`, `user.account_uuid`, `user.account_id`, `organization.id`), and the names that carry prompts,
 task text, tool inputs and outputs, error text, file paths and process identity
 ([CLI reference](../reference/cli.md#ynr-relay)), with content in a log body and a span status message, and
-reads the spool the relay wrote. The fixture also has Claude Code records, carrying an attribute name that is not verified and
+reads the spool the relay wrote. Each record also carries a whole email address and a path under the
+home folder as the values of keys the relay has no reason to drop by name: on their own, in a map and
+in a list, and on Claude Code records under verified names. The fixture also has Claude Code records, carrying an attribute name that is not verified and
 a raw error string, a command line in `full_command` and `tool_parameters`, and `bash_argv0` holding
 an unlisted value, a path and an assignment, and one record with `bash_argv0` `git`. Its
 `claude_code.tool` spans hold a secret in `full_command` as the program, after `cd`, as a path, as an
 assignment's value and as an argument, one of them as `cd <secret> && make`; other records send a
 `ynr.shell.program` of their own. It fails if any
 of those keys is still there (`bash_argv0` excepted), if an account id's raw value is, if the
-unverified attribute, the error string, any content or any part of the command line is, if a sender's
+unverified attribute, the error string, any content or any part of the command line is, if the email
+address or the home path is, if a sender's
 `ynr.shell.program` is, if `git` did not arrive or `ynr.shell.program` `make` was not derived, and
-also if the fixture never reached the spool. It needs no scenario and no setting, and it runs once per
+also if the fixture never reached the spool. It needs no scenario and no setting, only a `HOME` that
+is an absolute folder other than the root (without one the check fails as not run), and it runs once per
 scenario in the report. It checks the relay that ships in the `ynr` you pinned, so bumping the pin brings the check, and
 the relay it checks, together.
 
