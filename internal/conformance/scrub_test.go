@@ -1,11 +1,13 @@
 package conformance
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +19,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	"go.opentelemetry.io/collector/pdata/ptrace/ptraceotlp"
 
+	"github.com/eyelock/ynr/internal/relay"
 	"github.com/eyelock/ynr/spoolexporter"
 )
 
@@ -93,10 +96,56 @@ func TestScrubFailsAnUnscrubbedRelay(t *testing.T) {
 			t.Errorf("a leak of %s was not reported:\n%s", k, all)
 		}
 	}
-	for _, want := range []string{"keeps a sender's ynr.shell.program", "(ynr.shell.program make) did not reach", "keeps part of a command line"} {
+	for _, want := range []string{"keeps a sender's ynr.shell.program", "keeps an email address sent as a value", "keeps a path under the home folder sent as a value", "(ynr.shell.program make) did not reach", "keeps part of a command line"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("%q was not reported:\n%s", want, all)
 		}
+	}
+}
+
+// TestScrubFailsARelayThatKeepsHomePaths: a relay that drops every listed key but keeps a path
+// under the home folder in another key's value fails (ynr #294). ynr's own relay, told another
+// home, is such a relay.
+func TestScrubFailsARelayThatKeepsHomePaths(t *testing.T) {
+	elsewhere := t.TempDir()
+	start := func(dir string) (string, func() error, error) {
+		key := filepath.Join(t.TempDir(), "key")
+		if err := os.WriteFile(key, bytes.Repeat([]byte{1}, 32), 0o600); err != nil {
+			return "", nil, err
+		}
+		r, err := relay.New(relay.Config{Dir: dir, Service: "wrong-home", Home: elsewhere, Drain: 2 * time.Second, KeyFile: key})
+		if err != nil {
+			return "", nil, err
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- r.Serve(ctx) }()
+		return r.Endpoint(), func() error { cancel(); return <-done }, nil
+	}
+	res := runScrub(context.Background(), t.TempDir(), start)
+	if res.err != nil {
+		t.Fatal(res.err)
+	}
+	if len(res.leaks) == 0 {
+		t.Fatal("no leak reported")
+	}
+	for _, l := range res.leaks {
+		if !strings.HasSuffix(l, "keeps a path under the home folder sent as a value") {
+			t.Errorf("unexpected leak: %s", l)
+		}
+	}
+}
+
+// TestScrubReportsAnEmailValue: an email address under any key is reported.
+func TestScrubReportsAnEmailValue(t *testing.T) {
+	f, err := newScrubFixture()
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := []byte(`{"key":"any.key","value":{"stringValue":"` + f.email + `"}}`)
+	all := strings.Join(f.leaks([][]byte{line}), "\n")
+	if !strings.Contains(all, "line 1 keeps an email address sent as a value") {
+		t.Errorf("the email address was not reported:\n%s", all)
 	}
 }
 

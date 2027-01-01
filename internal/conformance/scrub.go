@@ -67,6 +67,12 @@ var scrubContent = []string{
 // the raw value must not.
 var scrubAccountIDs = []string{"user.id", "user.account_uuid", "user.account_id", "organization.id"}
 
+// emailMark and homeMark start the fixture's email address and home folder entry.
+const (
+	emailMark = "value-mail-"
+	homeMark  = "value-home-"
+)
+
 // claudeScopeName is the instrumentation scope of the fixture's Claude Code records.
 const claudeScopeName = "com.anthropic.claude_code.conformance"
 
@@ -120,6 +126,9 @@ type scrubFixture struct {
 	secret string
 	// content marks the values of the content keys, the log bodies and the span status messages.
 	content string
+	// email is a whole email address and homePath a path under the home folder, each sent as the
+	// value of keys the relay has no reason to drop by name (ynh telemetry spec 5.1.2).
+	email, homePath string
 }
 
 func newScrubFixture() (*scrubFixture, error) {
@@ -128,6 +137,13 @@ func newScrubFixture() (*scrubFixture, error) {
 		return nil, err
 	}
 	tag, secret := fmt.Sprintf("%x", b[:6]), fmt.Sprintf("%x", b[6:])
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, fmt.Errorf("no home folder to send a path under: %w", err)
+	}
+	if home = filepath.Clean(home); !filepath.IsAbs(home) || home == string(filepath.Separator) {
+		return nil, fmt.Errorf("no home folder to send a path under: HOME is not an absolute folder below the root")
+	}
 	f := &scrubFixture{
 		raw:        map[string]string{},
 		unverified: "unverified-" + tag,
@@ -135,6 +151,8 @@ func newScrubFixture() (*scrubFixture, error) {
 		verified:   "verified-" + tag,
 		secret:     secret,
 		content:    "content-" + tag,
+		email:      emailMark + tag + "@example.com",
+		homePath:   filepath.Join(home, homeMark+tag, "notes.txt"),
 	}
 	for _, k := range scrubAccountIDs {
 		f.raw[k] = "scrub-" + tag + "-" + strings.NewReplacer(".", "-", "_", "-").Replace(k)
@@ -153,6 +171,14 @@ func newScrubFixture() (*scrubFixture, error) {
 		}
 		m.PutStr("ynr.shell.program", "rm") // only the relay sets it, so a listed word goes too
 		m.PutStr("tool_name", "Bash")       // not scrubbed: proves the fixture reached the spool
+		// Values the relay must drop whatever the key, on their own, in a map and in a list.
+		m.PutStr("scrub.contact", f.email)
+		m.PutStr("scrub.location", f.homePath)
+		nested := m.PutEmptyMap("scrub.nested")
+		nested.PutStr("contact", f.email)
+		nested.PutStr("location", f.homePath)
+		m.PutEmptySlice("scrub.contacts").AppendEmpty().SetStr(f.email)
+		m.PutEmptySlice("scrub.locations").AppendEmpty().SetStr(f.homePath)
 	}
 	claude := func(m pcommon.Map) {
 		leaky(m)
@@ -160,6 +186,9 @@ func newScrubFixture() (*scrubFixture, error) {
 		m.PutStr("error", f.failure)
 		m.PutStr("tool_use_id", f.verified)
 		m.PutStr("full_command", secret+" --token x")
+		// Names on Claude Code's verified list, so only the value rule can drop these.
+		m.PutStr("decision_source", f.email)
+		m.PutStr("source", f.homePath)
 	}
 	// forgedSecret is a vendor map whose forged ynr.shell.program is not a listed word.
 	forgedSecret := func(m pcommon.Map) {
@@ -214,7 +243,6 @@ func newScrubFixture() (*scrubFixture, error) {
 		tool.Attributes().PutStr("bash_argv0", "cd")
 		tool.Attributes().PutStr("full_command", command)
 	}
-	var err error
 	if f.traces, err = ptraceotlp.NewExportRequestFromTraces(td).MarshalProto(); err != nil {
 		return nil, err
 	}
@@ -279,7 +307,7 @@ func (f *scrubFixture) send(ctx context.Context, endpoint string) error {
 }
 
 // leaks lists what the spool lines hold that the relay should have removed: a dropped key, an
-// account id's raw value, or a Claude Code record's unverified attribute or raw error string. It also reports a fixture that never arrived, so an empty spool is not a pass.
+// account id's raw value, an email address or a home path under any key, or a Claude Code record's unverified attribute or raw error string. It also reports a fixture that never arrived, so an empty spool is not a pass.
 func (f *scrubFixture) leaks(lines [][]byte) []string {
 	var out []string
 	arrived, claude, program, derived := 0, 0, false, false
@@ -306,6 +334,13 @@ func (f *scrubFixture) leaks(lines [][]byte) []string {
 		}
 		if bytes.Contains(l, []byte(f.content)) {
 			out = append(out, fmt.Sprintf("line %d keeps content (an attribute, a log body or a status message)", i+1))
+		}
+		// Found by the run's own mark, which reads the same however JSON escapes the path.
+		if bytes.Contains(l, []byte(strings.TrimSuffix(f.email, "@example.com"))) {
+			out = append(out, fmt.Sprintf("line %d keeps an email address sent as a value", i+1))
+		}
+		if bytes.Contains(l, []byte(filepath.Base(filepath.Dir(f.homePath)))) {
+			out = append(out, fmt.Sprintf("line %d keeps a path under the home folder sent as a value", i+1))
 		}
 		for _, k := range append(scrubContent, scrubDropped...) {
 			if regexp.MustCompile(`"key"\s*:\s*"` + regexp.QuoteMeta(k) + `"`).Match(l) {
@@ -400,6 +435,6 @@ func (k *checker) scrub() {
 	case len(k.scrubbed.leaks) > 0:
 		k.fail(10, name, fmt.Sprintf("%d scrubbed value(s) reached the spool through the relay", len(k.scrubbed.leaks)), k.scrubbed.leaks...)
 	default:
-		k.pass(10, name, fmt.Sprintf("a fixture carrying cwd, host.name, user.email, tool_input, tool_parameters, content (prompts, tool input and output, error text, file paths, log bodies, status messages), the four account ids and a forged ynr.shell.program, and Claude Code records carrying an unverified attribute, a raw error string, command lines and unlisted program names, went through the relay: %d spool lines, none holding them raw, a listed program name kept and one derived from a command line", k.scrubbed.lines))
+		k.pass(10, name, fmt.Sprintf("a fixture carrying cwd, host.name, user.email, tool_input, tool_parameters, content (prompts, tool input and output, error text, file paths, log bodies, status messages), the four account ids, a whole email address and a path under the home folder as the values of other keys, and a forged ynr.shell.program, and Claude Code records carrying an unverified attribute, a raw error string, command lines and unlisted program names, went through the relay: %d spool lines, none holding them raw, a listed program name kept and one derived from a command line", k.scrubbed.lines))
 	}
 }
