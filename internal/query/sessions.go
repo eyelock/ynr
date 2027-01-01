@@ -20,8 +20,8 @@ import (
 // says nothing about. Silence says nothing about such a session, so it is never stale.
 const OutcomeNoTelemetry = "(open, no telemetry)"
 
-// sessionLookback is how far before its window sessions reads, to find the start of a session still
-// running in it. With the default window of a day it is a week, which ynr serve's hot tier holds.
+// sessionLookback is how far before its window sessions reads, and under --label the queries that
+// join session_labels, to find the start of a session still running in it. With the default window of a day it is a week, which ynr serve's hot tier holds.
 const sessionLookback = 6 * 24 * time.Hour
 
 // sessionsSQL joins what ynh says of a session (its start, its end) with what the vendor's records
@@ -160,6 +160,8 @@ var sessionQuery = Query{
 	Signals:  []string{store.Traces, store.Logs},
 	Mentions: sessionKey,
 	SQL:      sessionSQL,
+
+	LabelLookback: sessionLookback,
 }
 
 // shellProgramsSQL is shellprog.Names as a list of SQL string literals.
@@ -172,14 +174,16 @@ var shellProgramsSQL = "'" + strings.Join(shellprog.Names, "', '") + "'"
 // Only the event names the skill and subagent, so the span takes them from the event of its
 // request_id; a Skill call takes its skill from any record of its tool_use_id.
 var sessionSQL = `
-WITH want AS (SELECT replace(lower($arg), '-', '') AS sid), recs AS (
+WITH want AS (SELECT replace(lower($arg), '-', '') AS sid), ` + sessionLabels + `, recs AS (
   SELECT time, 'span' AS record, name, service, harness, outcome, status, duration_ms, item_key, model, cost_usd, session_id,
          parent_session(resource, attributes) AS parent, attributes, trace_id, span_id
-  FROM spans WHERE time >= $since AND time < $until AND labels_match(labels, $labels)
+  FROM spans ` + joinLabels + `
+  WHERE time >= $since AND time < $until AND ` + labelsJoined + `
   UNION ALL
   SELECT time, 'event', event, service, harness, outcome, NULL, NULL, item_key, model, NULL, session_id,
          parent_session(resource, attributes), attributes, trace_id, span_id
-  FROM logs WHERE event IS NOT NULL AND time >= $since AND time < $until AND labels_match(labels, $labels)
+  FROM logs ` + joinLabels + `
+  WHERE event IS NOT NULL AND time >= $since AND time < $until AND ` + labelsJoined + `
 ), mine AS (
   SELECT DISTINCT recs.*, want.sid AS wanted FROM recs, want
   WHERE session_id = want.sid OR (parent = want.sid AND name = 'ynh.session.started')
